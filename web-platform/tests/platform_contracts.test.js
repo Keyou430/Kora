@@ -245,6 +245,23 @@ test("knowledge upload and chat attachments use contract services before legacy 
   assert.doesNotMatch(source, /\/api\/v1\/knowledge\/imports/);
 });
 
+test("dragged knowledge files are resolved into transient chat attachments", async () => {
+  const source = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+
+  assert.match(source, /async function prepareChatMessageAttachments\(chips\)/);
+  assert.match(source, /error\.knowledgeContext = true/);
+  assert.match(source, /c\.status === "ok" && c\.kind === "kb"/);
+  assert.match(source, /requireAppRuntimeService\("knowledge", "previewContent"\)/);
+  assert.match(source, /knowledgeService\.previewContent\(entryId\)/);
+  assert.match(source, /title: payload\?\.title \|\| chip\.name/);
+  assert.match(source, /content,\s*\n\s*\}/);
+  assert.match(source, /messageAttachments = await prepareChatMessageAttachments\(chips\)/);
+  assert.match(source, /return attachments\.concat\(knowledgeAttachments\)/);
+  assert.match(source, /知识库文件.*暂无可用正文/);
+  assert.match(source, /if \(error\?\.knowledgeContext\)/);
+  assert.match(source, /知识库文件读取失败，请重试/);
+});
+
 test("AI workbench desktop controls remain interactive and knowledge CRUD is complete", async () => {
   const appSource = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
   const overlaySource = await readFile(

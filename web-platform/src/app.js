@@ -8055,17 +8055,7 @@ async function sendChatMessage(options = {}) {
   // Build transient attachments from uploaded file chips. Knowledge source scope
   // is managed on knowledge sessions; ordinary agent sessions must omit source_ids.
   const chips = getSessionContext(session.id)
-  const messageAttachments = chips
-    .filter(
-      (c) =>
-        c.status === "ok" &&
-        c.kind === "file" &&
-        (c.attachmentContent || c.content),
-    )
-    .map((c) => ({
-      title: c.attachmentTitle || c.name || "附件",
-      content: c.attachmentContent || c.content,
-    }))
+  let messageAttachments = []
   const messageLinks = chips
     .filter((c) => c.status === "ok" && c.kind === "link" && c.ref)
     .map((c) => normalizeChatLink(c.ref))
@@ -8082,6 +8072,7 @@ async function sendChatMessage(options = {}) {
   $("#aiChat")?.classList.remove("empty-mode")
 
   try {
+    messageAttachments = await prepareChatMessageAttachments(chips)
     var chatStream = getAppRuntimeService("chatStream")
     if (!chatStream || !chatStream.sendMessageStream || !isLoggedIn()) {
       throw new Error("聊天契约流服务未初始化")
@@ -8106,7 +8097,10 @@ async function sendChatMessage(options = {}) {
     } else {
       console.warn("Knowledge chat failed.", error)
       const status = error && error.status
-      if (status === 401 && !_singleUserMode) {
+      if (error?.knowledgeContext) {
+        assistantMsg.content =
+          error.message || "知识库文件读取失败，请重试。"
+      } else if (status === 401 && !_singleUserMode) {
         clearAuth()
         showLoginOverlay()
         assistantMsg.content = "登录已过期，请重新登录。"
@@ -10687,6 +10681,69 @@ function renderAiManageGrid(container) {
 function getSessionContext(sessionId) {
   if (!sessionId) return []
   return state.aiContext[sessionId] || []
+}
+
+// Resolve knowledge-base chips at send time so the model receives the current,
+// permission-checked entry content instead of only a local chip identifier.
+function createKnowledgeContextError(message, cause) {
+  const error = new Error(message)
+  error.knowledgeContext = true
+  if (cause?.status) error.status = cause.status
+  return error
+}
+
+async function prepareChatMessageAttachments(chips) {
+  const attachments = chips
+    .filter(
+      (c) =>
+        c.status === "ok" &&
+        c.kind === "file" &&
+        (c.attachmentContent || c.content),
+    )
+    .map((c) => ({
+      title: c.attachmentTitle || c.name || "附件",
+      content: c.attachmentContent || c.content,
+    }))
+
+  const knowledgeChips = chips.filter(
+    (c) => c.status === "ok" && c.kind === "kb",
+  )
+  if (!knowledgeChips.length) return attachments
+
+  const knowledgeService = requireAppRuntimeService("knowledge", "previewContent")
+  const knowledgeAttachments = await Promise.all(
+    knowledgeChips.map(async (chip) => {
+      const entryId = Number(chip.ref)
+      if (!Number.isInteger(entryId) || entryId <= 0) {
+        throw createKnowledgeContextError(
+          `知识库文件“${chip.name || "未命名"}”无效，请重新拖入`,
+        )
+      }
+      let payload
+      try {
+        payload = await knowledgeService.previewContent(entryId)
+      } catch (error) {
+        const detail = error?.message
+        throw createKnowledgeContextError(
+          detail
+            ? `知识库文件“${chip.name || "未命名"}”读取失败：${detail}`
+            : `知识库文件“${chip.name || "未命名"}”读取失败，请重试`,
+          error,
+        )
+      }
+      const content = String(payload?.content || "").trim()
+      if (!content) {
+        throw createKnowledgeContextError(
+          `知识库文件“${chip.name || "未命名"}”暂无可用正文`,
+        )
+      }
+      return {
+        title: payload?.title || chip.name || "知识库文件",
+        content,
+      }
+    }),
+  )
+  return attachments.concat(knowledgeAttachments)
 }
 
 function renderContextChips() {
