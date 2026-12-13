@@ -9,7 +9,8 @@ from app.routers.portal import require_internal_member
 from app.schemas.office import LeaveInput, EditInput, Version, RequestView
 from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
-from app.schemas.office import DecisionInput
+from app.schemas.office import DecisionInput, ReassignInput
+from app.services import office_reassignment
 
 router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
@@ -46,10 +47,14 @@ async def submit(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
 async def listing(
     db: DB,
     ctx: Apply,
-    scope: Literal["mine", "handled"] = "mine",
+    scope: Literal["mine", "handled", "exceptions"] = "mine",
     offset: int = Query(0, ge=0),
     limit: int = Query(30, ge=1, le=100),
 ):
+    if scope == "exceptions":
+        if not has_permission(ctx.membership, "office:reassign"):
+            raise HTTPException(403, "无改派权限")
+        return await office_reassignment.exceptions(db, ctx, offset, limit)
     stmt = select(OfficeRequest).where(OfficeRequest.organization_id == ctx.organization_id)
     if scope == "mine":
         stmt = stmt.where(OfficeRequest.applicant_id == ctx.membership.id)
@@ -73,6 +78,12 @@ async def listing(
 
 
 Review = Annotated[OrganizationContext, Depends(require_permission("office:review"))]
+Admin = Annotated[OrganizationContext, Depends(require_permission("office:reassign"))]
+
+
+@router.post("/requests/{request_id}/reassign")
+async def reassign(request_id: int, data: ReassignInput, db: DB, ctx: Admin, key: Key):
+    return await office_reassignment.reassign(db, ctx, request_id, data, key)
 
 
 @router.post("/requests/{request_id}/decisions", response_model=RequestView)

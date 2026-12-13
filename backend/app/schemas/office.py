@@ -56,6 +56,12 @@ class DecisionInput(Version):
         return self
 
 
+class ReassignInput(Version):
+    step_id: int
+    reviewer_id: int
+    reason: str = Field(min_length=1, max_length=300)
+
+
 class RequestView(BaseModel):
     id: int
     number: str
