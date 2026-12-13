@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.database import Base, get_db
 from app.main import app
 from app.models import AuditEvent, OfficeMessage
-from office_support import FORM, team, build_team  # noqa: F401
+from office_support import FORM, build_team
 
 
 def decision(row, action="approve", comment="确认"):

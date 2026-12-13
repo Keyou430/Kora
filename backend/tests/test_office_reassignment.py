@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import OrganizationMembership, AuditEvent
-from office_support import FORM, team  # noqa: F401
+from office_support import FORM
 
 
 async def blocked(team, monkeypatch):

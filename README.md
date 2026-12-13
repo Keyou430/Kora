@@ -1,4 +1,12 @@
-# Hermes Enterprise Agent Platform
+# 衡序企业智能协同平台 · 统一办公试点
+
+本分支基于 APS `60b0347`，新增请假、审批、统一待办、站内消息和异常改派。登录入口为 `/portal`，根路径仍保留上游入口。先阅读 [试点部署、验收和回退手册](docs/office-pilot-runbook.md)，下方英文说明仅作上游参考。
+
+在独立试点环境准备 Docker Compose v2 和启用 pgvector 的 PostgreSQL。进入本仓库的 `deploy`，首次配置时复制 `.env.example` 为 `.env`，设置独立数据库、JWT、管理员和审计密钥，按手册核对备份与组织配置。确认 `SINGLE_USER_MODE=false` 后执行 `sh scripts/up.sh`。服务启动会升级数据库并同步默认角色。浏览器默认访问 [本地工作台](http://127.0.0.1:8080/portal)。
+
+回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。目标数据库版本为 `20261213_0026`。
+
+## 上游 Hermes Enterprise Agent Platform
 
 Hermes enterprise workspace MVP with a React frontend, FastAPI backend, PostgreSQL/pgvector, and
 a single Docker Compose deployment entry point.

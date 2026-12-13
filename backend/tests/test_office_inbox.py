@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 from urllib.parse import quote
 
 from app.models import Reminder, WorkItem
-from office_support import team  # noqa: F401
 
 
 async def test_same_id_distinct_sources(team, client):

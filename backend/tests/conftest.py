@@ -36,6 +36,8 @@ from app.models import (
 )
 from app.seed import seed_database
 
+pytest_plugins = ("office_support",)
+
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def database():

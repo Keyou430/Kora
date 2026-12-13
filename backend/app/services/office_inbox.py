@@ -105,7 +105,7 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
             if (
                 not isinstance(at, str)
                 or source not in counts
-                or type(sid) != int
+                or type(sid) is not int
                 or not 0 < sid <= 2147483647
             ):
                 raise ValueError
