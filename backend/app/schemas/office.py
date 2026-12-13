@@ -1,6 +1,14 @@
-from datetime import date, datetime
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from datetime import UTC, date, datetime
+from typing import Annotated, Literal
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+
+# SQLite 读取时间时会丢失时区，应用写入和数据库默认时间都按 UTC 处理。
+def utc_time(value: datetime) -> datetime:
+    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+OfficeTime = Annotated[datetime, AfterValidator(utc_time)]
 
 
 class Input(BaseModel):
@@ -41,7 +49,7 @@ class StepView(BaseModel):
     reviewer_name: str
     status: str
     comment: str | None
-    decided_at: datetime | None
+    decided_at: OfficeTime | None
 
 
 class DecisionInput(Version):
@@ -72,9 +80,9 @@ class RequestView(BaseModel):
     version: int
     current_step_id: int | None
     allowed_actions: list[str]
-    created_at: datetime
-    submitted_at: datetime | None
-    completed_at: datetime | None
+    created_at: OfficeTime
+    submitted_at: OfficeTime | None
+    completed_at: OfficeTime | None
     kind: str
     leave_type: str
     start_date: date
