@@ -14,6 +14,9 @@ DEFAULT_ROLES = {
     "guest": ["knowledge:read"],
 }
 DEFAULT_PERMISSIONS = {
+    "office:apply": "Create personal office requests",
+    "office:review": "Review assigned office steps",
+    "office:reassign": "Reassign blocked office steps",
     "chat:use": "Use platform chat sessions",
     "chat:route": "Route messages to an agent",
     "knowledge:read": "Read organization knowledge",
@@ -57,6 +60,8 @@ DEFAULT_PERMISSIONS = {
 DEFAULT_ROLE_PERMISSIONS = {
     "admin": tuple(DEFAULT_PERMISSIONS),
     "manager": (
+        "office:apply",
+        "office:review",
         "users:read",
         "chat:use",
         "knowledge:read",
@@ -92,6 +97,8 @@ DEFAULT_ROLE_PERMISSIONS = {
         "decisions:decide",
     ),
     "user": (
+        "office:apply",
+        "office:review",
         "chat:use",
         "knowledge:read",
         "knowledge:write",

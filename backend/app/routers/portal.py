@@ -11,6 +11,7 @@ from app.auth.dependencies import (
     has_permission,
     require_permission,
 )
+from app.config import get_settings
 from app.database import get_db
 from app.models import (
     AuditEvent,
@@ -119,7 +120,7 @@ HR_DEMO_QUICK_LINKS = (
 
 
 def is_hr_demo(context: OrganizationContext) -> bool:
-    return context.user.username == "phase_c_demo"
+    return get_settings().app_env == "development" and context.user.username == "phase_c_demo"
 
 
 def hr_demo_announcements(now: datetime) -> list[AnnouncementResponse]:
