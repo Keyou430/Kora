@@ -1,0 +1,77 @@
+from datetime import UTC, datetime
+from urllib.parse import quote
+
+from app.models import Reminder, WorkItem
+from office_support import team  # noqa: F401
+
+
+async def test_same_id_distinct_sources(team, client):
+    row = await team.submit()
+    step_id = row["current_step_id"]
+    async with team.db() as db:
+        db.add(
+            WorkItem(
+                id=step_id,
+                organization_id=team.org,
+                title="个人任务",
+                assignee_membership_id=team.ids[1],
+                created_by_membership_id=team.ids[1],
+            )
+        )
+        db.add(
+            Reminder(
+                id=step_id,
+                organization_id=team.org,
+                user_id=team.users[1],
+                title="个人提醒",
+                due_date=datetime.now(UTC),
+            )
+        )
+        await db.commit()
+    result = await team.api(1, "/inbox")
+    assert result["counts"] == dict(approval=1, work_item=1, reminder=1)
+    assert [i["source_id"] for i in result["items"]] == [step_id] * 3
+    assert (await team.api(0, "/inbox"))["total"] == 0
+    response = await client.patch(
+        f"/api/work-items/{step_id}/status", headers=team.headers[1], json=dict(status="completed")
+    )
+    assert response.status_code == 200, response.text
+    items = (await team.api(1, "/inbox"))["items"]
+    assert {i["source_type"] for i in items} == {"approval", "reminder"}
+    assert (await team.api(0, f"/requests/{row['id']}"))["status"] == "processing"
+
+
+async def test_counts_match_pages(team):
+    await team.submit()
+    async with team.db() as db:
+        for i in range(7):
+            db.add(
+                Reminder(
+                    organization_id=team.org,
+                    user_id=team.users[1],
+                    title=str(i),
+                    due_date=datetime.now(UTC),
+                )
+            )
+        await db.commit()
+    cursor = ""
+    seen = set()
+    for _ in range(3):
+        result = await team.api(1, "/inbox?limit=3" + cursor)
+        assert result["total"] == 8
+        seen.update((x["source_type"], x["source_id"]) for x in result["items"])
+        cursor = "&cursor=" + quote(result["next_cursor"]) if result["next_cursor"] else ""
+    assert not cursor and len(seen) == 8
+    assert (await team.api(1, "/inbox?source=reminder"))["total"] == 7
+    await team.api(1, "/inbox?cursor=bad", expect=422)
+
+
+async def test_mark_read_does_not_approve(team):
+    await team.submit()
+    msg = (await team.api(1, "/messages"))["items"][0]
+    path = f"/messages/{msg['id']}/read"
+    await team.api(0, path, {}, expect=404)
+    await team.api(1, path, {})
+    await team.api(1, path, {})
+    assert (await team.api(1, "/messages"))["unread"] == 0
+    assert (await team.api(1, "/inbox"))["total"] == 1

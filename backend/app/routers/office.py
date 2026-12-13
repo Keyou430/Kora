@@ -11,6 +11,7 @@ from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
 from app.schemas.office import DecisionInput, ReassignInput
 from app.services import office_reassignment
+from app.services.office_inbox import InboxPage, InboxQuery, list_inbox
 
 router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
@@ -101,3 +102,8 @@ async def messages(
 @router.post("/messages/{message_id}/read")
 async def read(message_id: int, db: DB, ctx: Apply, key: Key):
     return await office_messages.read(db, ctx, message_id, key)
+
+
+@router.get("/inbox")
+async def inbox(db: DB, ctx: Apply, query: Annotated[InboxQuery, Query()]) -> InboxPage:
+    return await list_inbox(db, ctx, query)
