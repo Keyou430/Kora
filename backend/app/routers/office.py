@@ -8,6 +8,8 @@ from app.models import OfficeRequest, ApprovalStep
 from app.routers.portal import require_internal_member
 from app.schemas.office import LeaveInput, EditInput, Version, RequestView
 from app.services import office_requests as requests
+from app.services import office_decisions, office_messages
+from app.schemas.office import DecisionInput
 
 router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
@@ -68,3 +70,23 @@ async def listing(
         await db.scalars(stmt.order_by(OfficeRequest.id.desc()).offset(offset).limit(limit))
     ).all()
     return {"items": await requests.views(db, ctx, rows), "total": total}
+
+
+Review = Annotated[OrganizationContext, Depends(require_permission("office:review"))]
+
+
+@router.post("/requests/{request_id}/decisions", response_model=RequestView)
+async def decide(request_id: int, data: DecisionInput, db: DB, ctx: Review, key: Key):
+    return await office_decisions.decide(db, ctx, request_id, data, key)
+
+
+@router.get("/messages")
+async def messages(
+    db: DB, ctx: Apply, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)
+):
+    return await office_messages.messages(db, ctx, offset, limit)
+
+
+@router.post("/messages/{message_id}/read")
+async def read(message_id: int, db: DB, ctx: Apply, key: Key):
+    return await office_messages.read(db, ctx, message_id, key)

@@ -44,6 +44,18 @@ class StepView(BaseModel):
     decided_at: datetime | None
 
 
+class DecisionInput(Version):
+    step_id: int
+    action: Literal["approve", "reject"]
+    comment: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def reason_required(self):
+        if self.action == "reject" and not self.comment:
+            raise ValueError("驳回时请填写意见")
+        return self
+
+
 class RequestView(BaseModel):
     id: int
     number: str
