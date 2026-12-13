@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Hermes Enterprise Platform API"
     app_env: str = "development"
+    office_approval_levels: dict[int, Literal[1, 2]] = Field(default_factory=dict)
     debug: bool = False
     api_host: str = "0.0.0.0"
     api_port: int = 8000

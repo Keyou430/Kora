@@ -29,6 +29,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-container}
       SINGLE_USER_MODE: "false"
+      OFFICE_APPROVAL_LEVELS:
       DEBUG: "false"
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-agent_platform}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in deploy/.env}

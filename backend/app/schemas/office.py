@@ -1,0 +1,65 @@
+from datetime import date, datetime
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Version(Input):
+    version: int = Field(ge=1)
+
+
+class LeaveInput(Input):
+    kind: Literal["leave"] = "leave"
+    leave_type: Literal["annual", "personal", "sick", "compensatory"]
+    start_date: date
+    end_date: date
+    reason: str = Field(default="", max_length=500)
+    previous_id: int | None = None
+
+    @model_validator(mode="after")
+    def valid_range(self):
+        if self.end_date < self.start_date:
+            raise ValueError("结束日期不能早于开始日期")
+        return self
+
+
+class EditInput(Version):
+    leave_type: Literal["annual", "personal", "sick", "compensatory"] | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class StepView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    step_order: int
+    reviewer_id: int
+    reviewer_name: str
+    status: str
+    comment: str | None
+    decided_at: datetime | None
+
+
+class RequestView(BaseModel):
+    id: int
+    number: str
+    applicant_id: int
+    applicant_name: str
+    previous_id: int | None
+    status: str
+    version: int
+    current_step_id: int | None
+    allowed_actions: list[str]
+    created_at: datetime
+    submitted_at: datetime | None
+    completed_at: datetime | None
+    kind: str
+    leave_type: str
+    start_date: date
+    end_date: date
+    reason: str
+    steps: list[StepView]

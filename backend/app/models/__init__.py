@@ -59,7 +59,10 @@ from app.models.entities import (
     WorkItemEvent,
 )
 
+from app.models.office import ApprovalStep, LeaveDetail, OfficeCommand, OfficeMessage, OfficeRequest
+
 __all__ = [
+    "ApprovalStep", "LeaveDetail", "OfficeCommand", "OfficeMessage", "OfficeRequest",
     "AuditEvent",
     "ChannelIdentity",
     "ChatSession",

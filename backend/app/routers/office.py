@@ -1,0 +1,70 @@
+from typing import Annotated, Literal
+from fastapi import APIRouter, Depends, Header, Query, HTTPException
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.auth.dependencies import OrganizationContext, require_permission, has_permission
+from app.database import get_db
+from app.models import OfficeRequest, ApprovalStep
+from app.routers.portal import require_internal_member
+from app.schemas.office import LeaveInput, EditInput, Version, RequestView
+from app.services import office_requests as requests
+
+router = APIRouter(
+    prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
+)
+DB = Annotated[AsyncSession, Depends(get_db)]
+Apply = Annotated[OrganizationContext, Depends(require_permission("office:apply"))]
+Key = Annotated[
+    str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
+]
+
+
+@router.post("/requests", status_code=201, response_model=RequestView)
+async def create(data: LeaveInput, db: DB, ctx: Apply, key: Key):
+    return await requests.draft(db, ctx, data, key)
+
+
+@router.patch("/requests/{request_id}", response_model=RequestView)
+async def edit(request_id: int, data: EditInput, db: DB, ctx: Apply, key: Key):
+    return await requests.draft(db, ctx, data, key, request_id)
+
+
+@router.get("/requests/{request_id}", response_model=RequestView)
+async def detail(request_id: int, db: DB, ctx: Apply):
+    row, _ = await requests.load(db, ctx, request_id)
+    return (await requests.views(db, ctx, [row]))[0]
+
+
+@router.post("/requests/{request_id}/submit", response_model=RequestView)
+async def submit(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
+    return await requests.submit(db, ctx, request_id, data, key)
+
+
+@router.get("/requests")
+async def listing(
+    db: DB,
+    ctx: Apply,
+    scope: Literal["mine", "handled"] = "mine",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=100),
+):
+    stmt = select(OfficeRequest).where(OfficeRequest.organization_id == ctx.organization_id)
+    if scope == "mine":
+        stmt = stmt.where(OfficeRequest.applicant_id == ctx.membership.id)
+    else:
+        if not has_permission(ctx.membership, "office:review"):
+            raise HTTPException(403, "无办理权限")
+        stmt = stmt.where(
+            OfficeRequest.id.in_(
+                select(ApprovalStep.request_id).where(
+                    ApprovalStep.organization_id == ctx.organization_id,
+                    ApprovalStep.reviewer_id == ctx.membership.id,
+                    ApprovalStep.decided_at.is_not(None),
+                )
+            )
+        )
+    total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = (
+        await db.scalars(stmt.order_by(OfficeRequest.id.desc()).offset(offset).limit(limit))
+    ).all()
+    return {"items": await requests.views(db, ctx, rows), "total": total}
