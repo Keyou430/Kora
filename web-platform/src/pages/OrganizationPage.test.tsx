@@ -4,6 +4,19 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { OrganizationService } from "../api/services/organizationService";
 import { OrganizationPage } from "./OrganizationPage";
+import type { OfficeService } from "../api/services/officeService";
+
+it("reassigns only from exception metadata",async()=>{
+  const office={exceptions:vi.fn().mockResolvedValue({items:[{id:1,version:3,number:"HX-1",step_id:4,step_order:2,reviewer_name:"原主管",reason:"不应展示"}],total:1,candidates:[{id:7,name:"新主管"}]}),reassign:vi.fn()} as unknown as OfficeService;
+  render(<OrganizationPage service={createService()} organizationId={1} cache={createCache()} office={office}/>);
+  await screen.findByText(/HX-1/);
+  expect(screen.queryByText("不应展示")).toBeNull();
+  const person=userEvent.setup();
+  await person.selectOptions(screen.getByLabelText("新负责人"),"7");
+  await person.type(screen.getByLabelText("改派原因"),"人员调岗");
+  await person.click(screen.getByText("确认改派"));
+  expect(office.reassign).toHaveBeenCalledOnce();
+});
 
 function createCache() {
   return {

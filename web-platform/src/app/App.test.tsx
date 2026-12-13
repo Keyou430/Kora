@@ -178,6 +178,9 @@ describe("React app shell", () => {
       "skills",
       "reminders",
       "hermes",
+      "office",
+      "inbox",
+      "messages",
     ]);
     expect(appRoutes.every((route) => route.statuses.includes("error"))).toBe(
       true,

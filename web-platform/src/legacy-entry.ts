@@ -4,7 +4,7 @@ import { ApiError } from "./api/client";
 import { installAppShellScale } from "./app/appShellScale.js";
 import { installAppRuntime } from "./app/appRuntime";
 import { mountReactApp } from "./app/mountReactApp";
-import { isReactOwnedRoute } from "./app/routes";
+import { isReactOwnedRoute, officeRoutes, resolveRoute } from "./app/routes";
 
 const reactOwnedRoute =
   typeof window !== "undefined" && isReactOwnedRoute(window.location.pathname);
@@ -13,7 +13,7 @@ if (typeof window !== "undefined") {
   (window as unknown as { GridStack?: typeof GridStack }).GridStack = GridStack;
   installAppRuntime(window);
   if (
-    reactOwnedRoute &&
+    reactOwnedRoute && !officeRoutes.has(resolveRoute(window.location.pathname).id) &&
     window.__agentRuntime?.auth.store.getState().organizationId === null
   ) {
     try {

@@ -12,7 +12,14 @@ import {
   type PageCache,
 } from "./pageUtils";
 
+import type { OfficeService } from "../api/services/officeService";
+import { InboxPage } from "./InboxPage";
+import { Skyline } from "./OfficeArt";
+import { useOfficeQuery } from "./officeHooks";
+import { Feedback } from "./officeUi";
+
 type PortalPageProps = {
+  office?: OfficeService;
   cache: PageCache;
   organizationId: number | null;
   service: EnterpriseService;
@@ -110,7 +117,30 @@ function messageForError(error: unknown) {
     : "企业门户加载失败";
 }
 
-export function PortalPage({
+export function PortalPage(props: PortalPageProps) {
+  if (!props.office) return <LegacyPortal {...props} />;
+  if (!props.organizationId) return <p role="alert">没有企业门户访问权限</p>;
+  return <PilotHome key={props.organizationId} office={props.office} service={props.service} />;
+}
+
+function PilotHome({office,service}:{office:OfficeService;service:EnterpriseService}) {
+  const {value,error,reload}=useOfficeQuery(useCallback(async()=>mapPortal(await service.getPortal()),[service]));
+  return <>
+    <div className="hx-hero"><Skyline/>
+      <h1>{value?.currentUserName??"欢迎"}，你好</h1>
+      <p>{value?.companyName}　{new Date().toLocaleDateString("zh-CN",{dateStyle:"full"})}</p>
+      <a className="hx-primary" href="/office?new=leave">＋ 发起请假</a>
+    </div>
+    <div className="hx-columns">
+      <InboxPage service={office} compact/>
+      <section className="hx-card"><h2>企业公告</h2>
+        {value?(value.announcements.length?value.announcements.map((a,i)=><p key={i}>{a}</p>):<p>暂无公告</p>):<Feedback error={error} reload={reload}/>}
+      </section>
+    </div>
+  </>;
+}
+
+function LegacyPortal({
   cache,
   organizationId,
   service,

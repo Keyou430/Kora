@@ -1,0 +1,278 @@
+body.react-route-active:has(.hx) #reactAppRoot {
+  padding: 0;
+  min-height: 100dvh;
+  background: #f4f7fc;
+  position: relative;
+  z-index: 20;
+}
+body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
+  display: none;
+}
+.hx {
+  --accent: #245bed;
+  color: #16233a;
+  font:
+    14px/1.65 "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  max-width: 1240px;
+  margin: auto;
+  padding: 0 28px 60px;
+  overflow-wrap: anywhere;
+}
+.hx :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.hx h1 {
+  font-size: 26px;
+}
+.hx h2 {
+  font-size: 18px;
+}
+.hx h3 {
+  font-size: 16px;
+}
+.hx a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.hx a:hover {
+  text-decoration: underline;
+}
+.hx :is(input, button, select, textarea),
+.hx .hx-primary {
+  border: 1px solid #d8e1ef;
+  border-radius: 8px;
+  background: white;
+  padding: 8px 13px;
+  font: inherit;
+  color: #24395b;
+  min-width: 0;
+  max-width: 100%;
+}
+.hx button,
+.hx select {
+  cursor: pointer;
+}
+.hx button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.hx button:hover:not(:disabled),
+.hx button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.hx .hx-primary,
+.hx button.hx-primary:hover:not(:disabled) {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+}
+.hx-brand,
+.hx-top,
+.hx-title,
+.hx-actions,
+.hx-row,
+.hx nav,
+.hx nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hx-top {
+  padding: 20px 0;
+}
+.hx-brand {
+  font-size: 23px;
+  font-weight: 700;
+  gap: 9px;
+  margin-right: 16px;
+}
+.hx-brand svg {
+  width: 34px;
+}
+.hx-top b {
+  margin-left: auto;
+}
+.hx nav {
+  gap: 6px;
+  margin: 0 0 20px;
+}
+.hx nav a {
+  color: #435774;
+  padding: 9px 18px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+.hx nav a[aria-current] {
+  color: var(--accent);
+  background: #e0ebff;
+  font-weight: 600;
+}
+.hx-hero {
+  isolation: isolate;
+  position: relative;
+  background: linear-gradient(108deg, #e3eeff, #e6f3ff 49%, #bedcff);
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 30px;
+  margin-bottom: 20px;
+}
+.hx .hx-hero p {
+  margin: 6px 0 20px;
+}
+.hx-sky {
+  width: 75%;
+  height: 100%;
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+}
+.hx-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.hx-card {
+  border-radius: 15px;
+  background: white;
+  border: 1px solid #e7ecf5;
+  padding: 22px 26px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.hx small,
+.hx p {
+  color: #526785;
+  white-space: pre-wrap;
+}
+.hx-title {
+  justify-content: space-between;
+}
+.hx-row {
+  border-top: 1px solid #edf0f6;
+  padding: 15px 0 0;
+}
+.hx-row > :first-child:not(.hx-tag),
+.hx-row > :nth-child(2):not(small) {
+  flex: 1;
+}
+.hx-row a:not(:last-child) {
+  color: #1f3251;
+  font-weight: 600;
+}
+.hx-tag {
+  padding: 2px 9px;
+  color: #315cbf;
+  background: #edf3ff;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.hx-tag.approval {
+  background: #fff3e3;
+  color: #9c5900;
+}
+.hx-tag.reminder {
+  background: #e2f8f0;
+  color: #007660;
+}
+.hx-actions {
+  justify-content: flex-end;
+}
+.hx-form {
+  margin: auto;
+  width: 100%;
+  max-width: 730px;
+  display: grid;
+  gap: 18px;
+}
+.hx-form label {
+  display: grid;
+  gap: 6px;
+}
+.hx textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+.hx-step {
+  border-left: 3px solid #79a7ff;
+  padding: 4px 16px;
+}
+.hx [role="alert"] {
+  color: #ae301d;
+  background: #fff3ee;
+  padding: 12px;
+  border-radius: 8px;
+}
+.hx-login {
+  max-width: 410px;
+  transform: translateY(12vh);
+  padding: 32px;
+}
+@media (max-width: 800px) {
+  .hx {
+    padding: 0 12px 30px;
+  }
+  .hx-columns {
+    grid-template-columns: 1fr;
+  }
+  .hx nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .hx nav a {
+    flex: none;
+    gap: 5px;
+    padding: 8px 10px;
+  }
+  .hx-top {
+    gap: 8px;
+  }
+  .hx-top select {
+    max-width: 42%;
+    padding: 6px;
+  }
+  .hx-top b {
+    max-width: 24%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .hx-brand {
+    font-size: 18px;
+    margin: 0;
+    gap: 4px;
+  }
+  .hx-brand svg {
+    width: 24px;
+  }
+  .hx-card {
+    padding: 16px;
+  }
+  .hx-hero {
+    padding: 19px;
+  }
+  .hx-sky {
+    height: auto;
+    width: 330px;
+    right: -12px;
+    bottom: -6px;
+    max-width: 100%;
+  }
+  .hx h1 {
+    font-size: 21px;
+  }
+  .hx-row small {
+    width: 100%;
+    order: 4;
+  }
+}

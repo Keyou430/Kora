@@ -129,9 +129,14 @@ export const appRoutes: AppRoute[] = [
     status: "react-ready",
     statuses: standardStatuses,
   },
+  {id:"office",label:"办事大厅",path:"/office",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
+  {id:"inbox",label:"待办中心",path:"/inbox",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
+  {id:"messages",label:"消息中心",path:"/messages",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
 ];
 
+export const officeRoutes = new Set(["portal","office","inbox","messages","organization"]);
 const reactOwnedRouteIds = new Set([
+  ...officeRoutes,
   "chat",
   "hermes",
   "invitations",

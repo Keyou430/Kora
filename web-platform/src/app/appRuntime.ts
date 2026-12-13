@@ -1,3 +1,4 @@
+import {createOfficeService,type OfficeService} from "../api/services/officeService";
 import { createAuthRuntime, type AuthRuntime } from "../features/auth/authRuntime";
 import {
   createContractAuthBridge,
@@ -94,6 +95,7 @@ export type AppRuntime = {
     skills: SkillsService;
     users: UsersService;
     workItems: WorkItemsService;
+    office: OfficeService;
   };
   security: {
     renderAssistantMessage: (content: string) => string;
@@ -150,6 +152,7 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
       reminders: createRemindersService(auth.client),
       skills: createSkillsService(auth.client),
       users: createUsersService(auth.client),
+      office: createOfficeService(auth.client),
       workItems: createWorkItemsService(auth.client),
     },
     security: {

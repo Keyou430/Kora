@@ -1,7 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { LegacyWorkspaceHost } from "./LegacyWorkspaceHost";
 import type { AppRuntime } from "./appRuntime";
-import { resolveRoute, type AppRoute } from "./routes";
+import { OfficeShell } from "./OfficeShell";
+import { resolveRoute, officeRoutes, type AppRoute } from "./routes";
 import { DashboardPage } from "../pages/DashboardPage";
 import { HermesPage } from "../pages/HermesPage";
 import { InvitationsPage } from "../pages/InvitationsPage";
@@ -43,6 +44,10 @@ export function App({ pathname = "/", runtime }: AppProps) {
   const routeContent = (() => {
     if (!appRuntime || activeRoute.status !== "react-ready") {
       return <LegacyWorkspaceHost routeId={activeRoute.id} />;
+    }
+
+    if (appRuntime.services.office && officeRoutes.has(activeRoute.id)) {
+      return <OfficeShell runtime={appRuntime} route={activeRoute.id} />;
     }
 
     if (activeRoute.id === "dashboard") {

@@ -12,7 +12,11 @@ import {
   type PageCache,
 } from "./pageUtils";
 
+import type { OfficeService } from "../api/services/officeService";
+import { Reassignments } from "./Reassignments";
+
 type OrganizationPageProps = {
+  office?: OfficeService;
   cache: PageCache;
   organizationId: number | null;
   service: OrganizationService;
@@ -109,6 +113,7 @@ function messageForError(error: unknown) {
 }
 
 export function OrganizationPage({
+  office,
   cache,
   organizationId,
   service,
@@ -200,6 +205,7 @@ export function OrganizationPage({
           刷新组织架构
         </button>
       </header>
+      {office && organizationId && <Reassignments key={organizationId} service={office}/>}
 
       {errorMessage ? (
         <p className="error-message" role="alert">

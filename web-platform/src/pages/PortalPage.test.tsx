@@ -4,6 +4,22 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { EnterpriseService } from "../api/services/enterpriseService";
 import { PortalPage } from "./PortalPage";
+import type { OfficeService } from "../api/services/officeService";
+
+it("drops responses from the previous company and never merges legacy todos", async ()=>{
+  let finish!: (value:unknown)=>void;
+  const inbox=vi.fn().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValue({items:[],total:0});
+  const office={inbox} as unknown as OfficeService;
+  const props={service:createService(),cache:createCache(),office};
+  const {rerender}=render(<PortalPage {...props} organizationId={7}/>);
+  await waitFor(()=>expect(inbox).toHaveBeenCalledTimes(1));
+  rerender(<PortalPage {...props} organizationId={8}/>);
+  await screen.findByText("暂无待办");
+  finish({items:[{title:"旧公司审批",source_type:"approval",source_id:1,allowed_actions:[]}],total:1});
+  await new Promise(resolve=>setTimeout(resolve,20));
+  expect(screen.queryByText("旧公司审批")).toBeNull();
+  expect(screen.queryByText(/^完成 /)).toBeNull();
+});
 
 function createCache() {
   return {

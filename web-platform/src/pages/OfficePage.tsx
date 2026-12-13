@@ -1,0 +1,232 @@
+import { useCallback, useState } from "react";
+import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
+import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
+import { Feedback, Pager } from "./officeUi";
+
+type Props = { service: OfficeService; requestId?: number };
+const categories: Record<string, string> = {
+  annual: "年假",
+  personal: "事假",
+  sick: "病假",
+  compensatory: "调休",
+};
+function Form({ service, original }: { service: OfficeService; original?: OfficeRequest }) {
+  const [draft, save] = useState(original?.status === "draft" ? original : undefined);
+  const [form, set] = useState<Leave>({
+    leave_type: original?.leave_type ?? "annual",
+    start_date: original?.start_date ?? "",
+    end_date: original?.end_date ?? "",
+    reason: original?.reason ?? "",
+  });
+  const [stale, setStale] = useState(false);
+  const cmd = useCommand();
+  function persist(send: boolean) {
+    void cmd.run(
+      async () => {
+        // 草稿和提交分两次落库，提交失败后继续编辑同一张草稿。
+        const row = draft
+          ? await service.edit(draft, form)
+          : await service.create(form, original?.id);
+        save(row);
+        if (send) await service.submit(row);
+        window.location.assign("/office?requestId=" + row.id);
+      },
+      () => setStale(true),
+    );
+  }
+  return (
+    <form
+      className="hx-card hx-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        persist(true);
+      }}
+    >
+      <h2>请假申请</h2>
+      <label>
+        假期类型
+        <select
+          value={form.leave_type}
+          onChange={(e) => set({ ...form, leave_type: e.target.value })}
+        >
+          {Object.entries(categories).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        开始日期
+        <input
+          type="date"
+          required
+          value={form.start_date}
+          onChange={(e) => set({ ...form, start_date: e.target.value })}
+        />
+      </label>
+      <label>
+        结束日期
+        <input
+          type="date"
+          required
+          min={form.start_date}
+          value={form.end_date}
+          onChange={(e) => set({ ...form, end_date: e.target.value })}
+        />
+      </label>
+      <label>
+        申请事由
+        <textarea
+          required
+          maxLength={500}
+          value={form.reason}
+          onChange={(e) => set({ ...form, reason: e.target.value })}
+        />
+      </label>
+      <p>按自然日申请，审批人由所在公司的主管关系确定。</p>
+      {cmd.error && <p role="alert">{cmd.error}</p>}
+      {draft && <a href={"/office?requestId=" + draft.id}>查看已保存草稿</a>}
+      <div className="hx-actions">
+        <button
+          type="button"
+          disabled={stale || cmd.pending || !form.start_date || form.end_date < form.start_date}
+          onClick={() => persist(false)}
+        >
+          保存草稿
+        </button>
+        <button className="hx-primary" disabled={stale || cmd.pending || !form.reason.trim()}>
+          提交申请
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Detail({ service, requestId }: { service: OfficeService; requestId: number }) {
+  const {
+    value: r,
+    error,
+    reload,
+  } = useOfficeQuery(useCallback(() => service.detail(requestId), [service, requestId]));
+  const [comment, note] = useState(""),
+    [again, resubmit] = useState(false);
+  const cmd = useCommand();
+  if (!r) return <Feedback error={error} reload={reload} />;
+  if (r.status === "draft" || again) return <Form service={service} original={r} />;
+  const can = r.allowed_actions.includes("approve");
+  function decide(action: string) {
+    if (!r) return;
+    void cmd.run(async () => {
+      await service.decide(r, action, comment);
+      note("");
+      reload();
+    }, reload);
+  }
+  return (
+    <section className="hx-card hx-form">
+      <div className="hx-title">
+        <h2>{r.applicant_name}的请假申请</h2>
+        <span className="hx-tag">{states[r.status]}</span>
+      </div>
+      <small>
+        {r.number}　{dateLabel(r.submitted_at ?? r.created_at)}
+      </small>
+      {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
+      <b>
+        {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
+      </b>
+      <p>{r.reason}</p>
+      <h3>审批记录</h3>
+      {r.steps.map((s) => (
+        <div className="hx-step" key={s.id}>
+          <b>
+            {s.step_order}　{s.reviewer_name} · {states[s.status]}
+          </b>{" "}
+          <small>{dateLabel(s.decided_at)}</small>
+          <p>{s.comment}</p>
+        </div>
+      ))}
+      {cmd.error && <p role="alert">{cmd.error}</p>}
+      {(can || !!comment) && (
+        <label>
+          审批意见
+          <textarea
+            readOnly={!can}
+            value={comment}
+            maxLength={500}
+            onChange={(e) => note(e.target.value)}
+            placeholder="驳回时请填写原因"
+          />
+        </label>
+      )}
+      {can && (
+        <div className="hx-actions">
+          <button disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
+            驳回
+          </button>
+          <button className="hx-primary" disabled={cmd.pending} onClick={() => decide("approve")}>
+            通过
+          </button>
+        </div>
+      )}
+      {r.allowed_actions.includes("resubmit") && (
+        <button onClick={() => resubmit(true)}>修改后重提</button>
+      )}
+    </section>
+  );
+}
+function History({ service }: { service: OfficeService }) {
+  const [scope, select] = useState("mine"),
+    [offset, page] = useState(0);
+  const { value, error, reload } = useOfficeQuery(
+    useCallback(() => service.requests(scope, offset), [service, scope, offset]),
+  );
+  return (
+    <section className="hx-card">
+      <div className="hx-title">
+        <h2>办事大厅</h2>
+        <a className="hx-primary" href="/office?new=leave">
+          ＋ 发起请假
+        </a>
+      </div>
+      <div className="hx-actions">
+        {["mine", "handled"].map((s, i) => (
+          <button
+            key={s}
+            aria-pressed={scope === s}
+            onClick={() => {
+              select(s);
+              page(0);
+            }}
+          >
+            {i ? "已办理" : "我发起的"}
+          </button>
+        ))}
+      </div>
+      {!value ? (
+        <Feedback error={error} reload={reload} />
+      ) : (
+        <>
+          {!value.items.length && <p>暂无申请</p>}
+          {value.items.map((r) => (
+            <div key={r.id} className="hx-row">
+              <a href={"/office?requestId=" + r.id}>
+                {r.applicant_name} · {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
+              </a>
+              <small>{r.number}</small>
+              <span className="hx-tag">{states[r.status]}</span>
+            </div>
+          ))}
+          <Pager offset={offset} total={value.total} change={page} />
+        </>
+      )}
+    </section>
+  );
+}
+export function OfficePage({ service, requestId }: Props) {
+  if (requestId) return <Detail key={requestId} service={service} requestId={requestId} />;
+  if (new URLSearchParams(window.location.search).get("new") === "leave")
+    return <Form service={service} />;
+  return <History service={service} />;
+}
