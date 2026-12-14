@@ -33,8 +33,17 @@ class ProjectResponse(BaseModel):
     created_at: datetime
 
 
+class ProjectProgressSummary(BaseModel):
+    total_tasks: int
+    completed_tasks: int
+
+
+class ProjectListItem(ProjectResponse):
+    progress: ProjectProgressSummary | None = None
+
+
 class ProjectListResponse(BaseModel):
-    items: list[ProjectResponse]
+    items: list[ProjectListItem]
 
 
 class RosterUpdate(BaseModel):
