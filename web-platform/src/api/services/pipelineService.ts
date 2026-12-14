@@ -135,7 +135,8 @@ export type PipelineService = {
 function stableHash(input: string): string {
   let hash = 5381;
   for (let index = 0; index < input.length; index += 1) {
-    hash = ((hash << 5) + hash + input.charCodeAt(index)) | 0;
+    // 保留旧版按 32 位溢出计算的乘法，避免升级后重试同一任务时生成不同的幂等键。
+    hash = Math.imul(hash, 33) + input.charCodeAt(index);
   }
   return (hash >>> 0).toString(36);
 }

@@ -16,7 +16,7 @@ type Message = { id: string; role: "user" | "assistant"; content: string; client
 
 function mapSession(value: unknown, index: number): Session {
   const item = asObject(value);
-  const numericId = readNumber(item.id, NaN);
+  const numericId = readNumber(item.id, Number.NaN);
   const id = Number.isFinite(numericId)
     ? String(numericId)
     : readString(item.id, `session-${index + 1}`);

@@ -2141,7 +2141,7 @@ function renderAdminUsers() {
   // Bind reset-password buttons
   $$("#adminUserTableBody [data-admin-reset-pwd]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      openAdminResetPwdModal(parseInt(btn.dataset.adminResetPwd))
+      openAdminResetPwdModal(Number.parseInt(btn.dataset.adminResetPwd, 10))
     })
   })
   $$("#adminUserTableBody [data-admin-delete]").forEach((btn) => {
@@ -2879,7 +2879,7 @@ function renderAdminNews(data) {
   // Wire edit/delete buttons
   $$("[data-news-edit]").forEach((btn) => {
     btn.onclick = () => {
-      openNewsModal(parseInt(btn.dataset.newsEdit))
+      openNewsModal(Number.parseInt(btn.dataset.newsEdit, 10))
     }
   })
   $$("[data-news-delete]").forEach((btn) => {
@@ -4551,7 +4551,7 @@ function _readCockpitShortcutOrder() {
   nodes.forEach((n) => {
     var card =
       n.el && n.el.querySelector && n.el.querySelector("[data-entry-index]")
-    if (card) order.push(parseInt(card.dataset.entryIndex))
+    if (card) order.push(Number.parseInt(card.dataset.entryIndex, 10))
   })
   return order.length > 0 ? order : null
 }
@@ -4752,7 +4752,7 @@ function renderCockpitShortcuts() {
   $$("#cockpitShortcutGrid .cockpit-shortcut-item").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       if (e.target.closest(".cockpit-entry-remove")) return
-      var idx = parseInt(btn.dataset.entryIndex)
+      var idx = Number.parseInt(btn.dataset.entryIndex, 10)
       var entry = state.cockpitEntries[idx]
       if (!entry) return
       if (isEditing) {
@@ -4772,7 +4772,7 @@ function renderCockpitShortcuts() {
     rmBtn.addEventListener("click", (e) => {
       e.stopPropagation()
       e.preventDefault()
-      var idx = parseInt(rmBtn.dataset.entryRemove)
+      var idx = Number.parseInt(rmBtn.dataset.entryRemove, 10)
       var entry = state.cockpitEntries[idx]
       if (!entry) return
       state.cockpitEntries.splice(idx, 1)
@@ -11410,12 +11410,12 @@ function bindAiWorkbench() {
     chipsBar.addEventListener("click", (e) => {
       var removeBtn = e.target.closest("[data-chip-remove]")
       if (removeBtn) {
-        removeContextChip(parseInt(removeBtn.dataset.chipRemove))
+        removeContextChip(Number.parseInt(removeBtn.dataset.chipRemove, 10))
         return
       }
       var retryBtn = e.target.closest("[data-chip-retry]")
       if (retryBtn) {
-        var idx = parseInt(retryBtn.dataset.chipRetry)
+        var idx = Number.parseInt(retryBtn.dataset.chipRetry, 10)
         var session = getActiveSession()
         if (!session) return
         var chips = getSessionContext(session.id)

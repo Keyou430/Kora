@@ -97,6 +97,17 @@ describe("pipeline service", () => {
     );
   });
 
+  it.each([
+    ["报销审批😀".repeat(256), "1qddret"],
+    ["9007199254740993", "12yefn"],
+    ["", "45h"],
+  ])("保留已有任务创建键，重试时不重复创建任务（%#）", async (identity, expected) => {
+    const { client, request } = createClient();
+    request.mockResolvedValue({ id: 5 });
+    await createPipelineService(client).createTask({ client_request_id: identity });
+    expect(request.mock.calls[0][1].headers["Idempotency-Key"]).toBe(`task-create:${expected}`);
+  });
+
   it("reuses idempotency keys for repeated mutations of the same resource", async () => {
     const { client, request } = createClient();
     request.mockResolvedValue({ id: "decision-1", status: "approved" });
