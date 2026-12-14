@@ -275,6 +275,7 @@ async def measure(args, db, probe, t, client, sizes):
         cpu=platform.processor(),
         cores=os.cpu_count(),
         python=platform.python_version(),
+        pool_size=db.pool.size(),
         seed=args.seed,
         members_requests_pending=sizes,
         projects={},

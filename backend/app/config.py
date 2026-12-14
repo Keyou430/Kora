@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     api_port: int = 8000
     expose_docs: bool = True
     database_url: str = "sqlite+aiosqlite:///./agent_platform.db"
+    database_pool_size: int | None = Field(default=None, ge=1)
     jwt_secret_key: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
