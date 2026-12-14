@@ -1,0 +1,281 @@
+{
+  "machine": "Windows-11-10.0.26100-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cores": 16,
+  "python": "3.12.3",
+  "seed": 42,
+  "members_requests_pending": [
+    1000,
+    100000,
+    10000
+  ],
+  "projects": {
+    "10": {
+      "legacy": {
+        "sql": 54,
+        "ms": 153.22
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 17.32
+      }
+    },
+    "100": {
+      "legacy": {
+        "sql": 504,
+        "ms": 1111.69
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 15.0
+      }
+    }
+  },
+  "runs": [
+    {
+      "workers": 10,
+      "metrics": {
+        "inbox": {
+          "requests": 1020,
+          "p50_ms": 370.76,
+          "p95_ms": 557.53,
+          "p99_ms": 839.94,
+          "error_rate": 0.0,
+          "mean_sql": 7.82,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1020
+          }
+        },
+        "draft": {
+          "requests": 1020,
+          "p50_ms": 309.92,
+          "p95_ms": 449.24,
+          "p99_ms": 504.95,
+          "error_rate": 0.0,
+          "mean_sql": 14.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "201": 1020
+          }
+        },
+        "submit": {
+          "requests": 1020,
+          "p50_ms": 529.93,
+          "p95_ms": 709.8,
+          "p99_ms": 854.3,
+          "error_rate": 0.0,
+          "mean_sql": 30.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1020
+          }
+        },
+        "approve": {
+          "requests": 1020,
+          "p50_ms": 815.78,
+          "p95_ms": 1077.65,
+          "p99_ms": 1276.84,
+          "error_rate": 0.0,
+          "mean_sql": 46.95,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1020
+          }
+        },
+        "preview": {
+          "requests": 1020,
+          "p50_ms": 270.0,
+          "p95_ms": 416.31,
+          "p99_ms": 683.65,
+          "error_rate": 0.0,
+          "mean_sql": 11.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1020
+          }
+        },
+        "detail": {
+          "requests": 1020,
+          "p50_ms": 604.89,
+          "p95_ms": 807.45,
+          "p99_ms": 1006.56,
+          "error_rate": 0.0,
+          "mean_sql": 30.97,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1020
+          }
+        }
+      },
+      "lock_samples": 931,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    },
+    {
+      "workers": 30,
+      "metrics": {
+        "inbox": {
+          "requests": 1013,
+          "p50_ms": 1356.17,
+          "p95_ms": 2940.25,
+          "p99_ms": 3974.71,
+          "error_rate": 0.0,
+          "mean_sql": 27.47,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1013
+          }
+        },
+        "draft": {
+          "requests": 1013,
+          "p50_ms": 980.95,
+          "p95_ms": 2122.22,
+          "p99_ms": 3156.66,
+          "error_rate": 0.0,
+          "mean_sql": 14.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "201": 1013
+          }
+        },
+        "submit": {
+          "requests": 1013,
+          "p50_ms": 1301.26,
+          "p95_ms": 2796.28,
+          "p99_ms": 3888.26,
+          "error_rate": 0.0,
+          "mean_sql": 30.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1013
+          }
+        },
+        "approve": {
+          "requests": 1013,
+          "p50_ms": 1883.89,
+          "p95_ms": 4159.98,
+          "p99_ms": 6094.58,
+          "error_rate": 0.0,
+          "mean_sql": 56.49,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1013
+          }
+        },
+        "preview": {
+          "requests": 1013,
+          "p50_ms": 878.46,
+          "p95_ms": 1990.48,
+          "p99_ms": 3092.74,
+          "error_rate": 0.0,
+          "mean_sql": 11.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1013
+          }
+        },
+        "detail": {
+          "requests": 1013,
+          "p50_ms": 1545.3,
+          "p95_ms": 3436.16,
+          "p99_ms": 5939.37,
+          "error_rate": 0.0,
+          "mean_sql": 41.9,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1013
+          }
+        }
+      },
+      "lock_samples": 867,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    },
+    {
+      "workers": 60,
+      "metrics": {
+        "inbox": {
+          "requests": 1230,
+          "p50_ms": 2631.99,
+          "p95_ms": 4782.52,
+          "p99_ms": 5998.86,
+          "error_rate": 0.0,
+          "mean_sql": 47.42,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1230
+          }
+        },
+        "draft": {
+          "requests": 1230,
+          "p50_ms": 2029.92,
+          "p95_ms": 4268.05,
+          "p99_ms": 5872.32,
+          "error_rate": 0.0,
+          "mean_sql": 14.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "201": 1230
+          }
+        },
+        "submit": {
+          "requests": 1230,
+          "p50_ms": 2246.53,
+          "p95_ms": 4266.25,
+          "p99_ms": 5209.84,
+          "error_rate": 0.0,
+          "mean_sql": 30.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1230
+          }
+        },
+        "approve": {
+          "requests": 1230,
+          "p50_ms": 3041.59,
+          "p95_ms": 5539.54,
+          "p99_ms": 7061.51,
+          "error_rate": 0.0,
+          "mean_sql": 76.27,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1230
+          }
+        },
+        "preview": {
+          "requests": 1230,
+          "p50_ms": 1953.64,
+          "p95_ms": 4109.44,
+          "p99_ms": 5510.0,
+          "error_rate": 0.0,
+          "mean_sql": 11.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1230
+          }
+        },
+        "detail": {
+          "requests": 1230,
+          "p50_ms": 2760.05,
+          "p95_ms": 5007.58,
+          "p99_ms": 6333.02,
+          "error_rate": 0.0,
+          "mean_sql": 61.17,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 1230
+          }
+        }
+      },
+      "lock_samples": 996,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    }
+  ],
+  "duration": 300,
+  "warmup": 60,
+  "template": true,
+  "unfinished_new_requests": 0,
+  "active_tasks": 0
+}

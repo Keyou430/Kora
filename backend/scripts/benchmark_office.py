@@ -1,0 +1,388 @@
+"""Local-only office performance benchmark for a newly created PostgreSQL database."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from contextvars import ContextVar
+import re
+import sys
+import json
+import os
+import platform
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+def validate_database_target(
+    database_url: str,
+    *,
+    expected_host: str | None = None,
+    expected_port: int | None = None,
+    expected_user: str | None = None,
+) -> None:
+    parsed = urlparse(database_url)
+    env_host, env_port, env_user = (os.getenv("PGHOST"), os.getenv("PGPORT"), os.getenv("PGUSER"))
+    if not (
+        parsed.scheme in {"postgresql", "postgresql+asyncpg"}
+        and parsed.hostname in {"127.0.0.1", "localhost"}
+        and parsed.path.strip("/") == os.getenv("KORA_BENCH_DB", "kora_office_benchmark")
+        and re.fullmatch(r"/kora_office_benchmark(?:_[a-z0-9]+)?", parsed.path)
+        and parsed.username
+        and (expected_host is None or parsed.hostname == expected_host)
+        and (expected_port is None or parsed.port == expected_port)
+        and (expected_user is None or parsed.username == expected_user)
+        and (not env_host or parsed.hostname == env_host)
+        and (not env_port or parsed.port == int(env_port))
+        and (not env_user or parsed.username == env_user)
+    ):
+        raise ValueError("拒绝连接：仅允许 PG 环境变量指定的本机专用 benchmark 空库")
+
+
+def percentile(values: list[float], quantile: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * quantile
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+def summarize(latencies: list[float], successes: list[bool]) -> dict[str, int | float]:
+    return {
+        "requests": len(latencies),
+        "p50_ms": round(percentile(latencies, 0.50) * 1000, 2),
+        "p95_ms": round(percentile(latencies, 0.95) * 1000, 2),
+        "p99_ms": round(percentile(latencies, 0.99) * 1000, 2),
+        "error_rate": round(1 - sum(successes) / len(successes), 6) if successes else 0.0,
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Local-only office performance benchmark")
+    parser.add_argument("--profile", choices=("pilot",), default="pilot")
+    parser.add_argument("--template", action="store_true", help="启用固定模板及路径预览")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--projects", type=int, default=100)
+    parser.add_argument("--concurrencies", type=int, nargs="+", default=[10, 30, 60])
+    parser.add_argument("--warmup-seconds", type=int, default=60)
+    parser.add_argument("--duration-seconds", type=int, default=300)
+    parser.add_argument("--report", type=Path, default=Path("office-perf.json"))
+    return parser.parse_args()
+
+
+async def run(args: argparse.Namespace) -> dict:
+    from sqlalchemy import text
+    from sqlalchemy.engine import URL
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    host, port, user, password = (
+        os.getenv("PGHOST", ""),
+        os.getenv("PGPORT", ""),
+        os.getenv("PGUSER", ""),
+        os.getenv("PGPASSWORD", ""),
+    )
+    database = os.getenv("KORA_BENCH_DB", "kora_office_benchmark")
+    if not host or not port or not user or not password:
+        raise ValueError("需要 PGHOST、PGPORT、PGUSER、PGPASSWORD 环境变量")
+    url = URL.create(
+        "postgresql+asyncpg",
+        username=user,
+        password=password,
+        host=host,
+        port=int(port),
+        database=database,
+    )
+    validate_database_target(
+        url.render_as_string(hide_password=True),
+        expected_host=host,
+        expected_port=int(port),
+        expected_user=user,
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            count = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM information_schema.tables "
+                    "WHERE table_schema='public' AND table_type='BASE TABLE'"
+                )
+            )
+        if count:
+            raise ValueError("目标隔离数据库不为空，停止运行")
+        os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
+        sys.path[:0] = [str(Path(__file__).resolve().parents[1] / d) for d in ("", "tests")]
+        from app.database import Base, SessionLocal, engine as db
+        from app.main import app
+        from httpx import ASGITransport, AsyncClient
+        from office_support import build_team
+
+        if db.url != url:
+            raise ValueError("应用连接与测试库不同")
+        try:
+            async with db.begin() as c:
+                await c.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                await c.run_sync(Base.metadata.create_all)
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://localhost"
+            ) as client:
+                team = await build_team(SessionLocal, client)
+                async with db.begin() as c:
+                    sizes = await seed(c, team, args.seed)
+                return await measure(args, db, engine, team, client, sizes)
+        finally:
+            await db.dispose()
+    finally:
+        await engine.dispose()
+
+
+async def seed(c, t, seed):
+    from sqlalchemy import text
+
+    bind = dict(
+        org=t.org, other=t.other, mid=t.ids[0], user=t.users[0], reviewer=t.ids[1], seed=seed
+    )
+    for sql in [
+        """INSERT INTO users(username,email,normalized_email,password_hash,role_id,default_organization_id,is_active)
+        SELECT 'bench'||i,'bench'||i||'@example.com','bench'||i||'@example.com','disabled',
+        (SELECT id FROM roles WHERE name='user'),CASE WHEN i%2=1 THEN CAST(:org AS integer) ELSE CAST(:other AS integer) END,true FROM generate_series(1,993) i""",
+        """INSERT INTO organization_memberships(organization_id,user_id,role_id,is_active,member_type)
+        SELECT default_organization_id,id,role_id,true,'internal' FROM users WHERE username LIKE 'bench%'""",
+        """INSERT INTO organization_placements(organization_id,membership_id,unit_id,position_id,manager_membership_id)
+        SELECT m.organization_id,m.id,p.unit_id,p.position_id,p.manager_membership_id
+        FROM organization_memberships m JOIN users u ON u.id=m.user_id
+        JOIN organization_placements p ON p.membership_id=:mid AND p.organization_id=m.organization_id
+        WHERE u.username LIKE 'bench%'""",
+        """INSERT INTO office_requests(organization_id,number,applicant_id,kind,version,status,submitted_at,completed_at)
+        SELECT m.organization_id,'BENCH-'||i,m.id,'leave',2,CASE WHEN i<=10000 THEN 'processing' ELSE 'approved' END,
+        now()-(i+CAST(:seed AS integer))*interval '1 second',CASE WHEN i>10000 THEN now() END
+        FROM generate_series(1,100000) i JOIN organization_memberships m ON m.user_id=:user
+        AND m.organization_id=CASE WHEN i<=50000 THEN CAST(:org AS integer) ELSE CAST(:other AS integer) END""",
+        """INSERT INTO office_leave_details(organization_id,request_id,leave_type,start_date,end_date,reason)
+        SELECT organization_id,id,'annual',current_date,current_date,'benchmark' FROM office_requests""",
+        """INSERT INTO office_approval_steps(organization_id,request_id,step_order,reviewer_id,status,activated_at)
+        SELECT organization_id,id,1,:reviewer,'active',submitted_at FROM office_requests WHERE status='processing'""",
+        "ANALYZE office_requests",
+        "ANALYZE office_approval_steps",
+    ]:
+        await c.execute(text(sql), bind)
+    counts = tuple(
+        (
+            await c.execute(
+                text("""SELECT
+        (SELECT count(*) FROM organization_memberships WHERE organization_id IN (:org,:other)),
+        (SELECT count(*) FROM office_requests),(SELECT count(*) FROM office_approval_steps WHERE status='active')"""),
+                bind,
+            )
+        ).one()
+    )
+    if counts != (1000, 100000, 10000):
+        raise ValueError(f"样本错误 {counts}")
+    return counts
+
+
+async def measure(args, db, probe, t, client, sizes):
+    from sqlalchemy import event, text
+    from office_support import FORM
+    from app.routers.auth import issue_token_pair
+
+    first = len(t.headers)
+    async with t.db() as session:
+        employee_ids = list(
+            await session.scalars(
+                text("""SELECT id FROM users WHERE username LIKE 'bench%'
+            AND default_organization_id=:org ORDER BY id LIMIT :workers"""),
+                dict(org=t.org, workers=max(args.concurrencies)),
+            )
+        )
+        if len(employee_ids) != max(args.concurrencies):
+            raise ValueError("并发超过可用账号")
+        for uid in employee_ids:
+            token = await issue_token_pair(session, uid, t.org)
+            t.headers.append({"Authorization": "Bearer " + token.access_token})
+    report = dict(
+        machine=platform.platform(),
+        cpu=platform.processor(),
+        cores=os.cpu_count(),
+        python=platform.python_version(),
+        seed=args.seed,
+        members_requests_pending=sizes,
+        projects={},
+        runs=[],
+        duration=args.duration_seconds,
+        warmup=args.warmup_seconds,
+    )
+
+    def save():
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
+        print("完成", len(report["runs"]), flush=True)
+
+    # 每次请求独享可变计数器，避免并发协程之间的 SQL 计数串扰。
+    counter = ContextVar("queries", default=None)
+    by_pid = {}
+
+    @event.listens_for(db.sync_engine, "before_cursor_execute")
+    def sql_count(conn, *_):
+        count = counter.get()
+        if count is not None:
+            count[0] += 1
+            if len(count) > 1:
+                by_pid[conn.connection.driver_connection.get_server_pid()] = count[1]
+
+    async def project(path, body=None):
+        r = await client.request(
+            "GET" if body is None else "POST",
+            "/api/projects" + path,
+            headers=t.headers[4],
+            json=body,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    for i in range(1, args.projects + 1):
+        await project("", dict(name=f"benchmark-{i}"))
+        if i not in (10, args.projects):
+            continue
+        result = {}
+        for mode in ("legacy", "batch"):
+            count = [0]
+            token = counter.set(count)
+            then = time.perf_counter()
+            items = (await project("" if mode == "legacy" else "?include_progress=true"))["items"]
+            assert len(items) == i
+            if mode == "legacy":
+                old = [await project(f"/{p['id']}/progress") for p in items]
+            else:
+                assert all(
+                    all(x[k] == v for k, v in p["progress"].items())
+                    for x, p in zip(old, items, strict=True)
+                )
+            result[mode] = dict(sql=count[0], ms=round((time.perf_counter() - then) * 1000, 2))
+            counter.reset(token)
+        report["projects"][i] = result
+    if args.template:
+        await t.api(
+            4,
+            "/settings/flows/publish",
+            dict(
+                kind="leave",
+                nodes=[dict(key="manager", name="部门主管", source="manager")],
+                expected_revision=0,
+            ),
+        )
+    report["template"] = args.template
+    save()
+    for n in args.concurrencies:
+        for length, warm in [(args.warmup_seconds, True), (args.duration_seconds, False)]:
+            if not length:
+                continue
+            stats = {name: [] for name in ("inbox", "draft", "submit", "approve")}
+            if args.template:
+                stats.update(preview=[], detail=[])
+            waits = dict.fromkeys(stats, 0)
+            deadline = time.monotonic() + length
+            locks = []
+
+            async def watch():
+                async with probe.connect() as conn:
+                    while time.monotonic() < deadline:
+                        pids = list(
+                            await conn.scalars(
+                                text(
+                                    "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'"
+                                )
+                            )
+                        )
+                        locks.append(len(pids))
+                        for pid in pids:
+                            if by_pid.get(pid) in waits:
+                                waits[by_pid[pid]] += 1
+                        await conn.commit()
+                        await asyncio.sleep(0.25)
+
+            async def request(name, *a, **kw):
+                count = [0, name]
+                token = counter.set(count)
+                then = time.perf_counter()
+                r = await t.api(*a, expect=None, **kw)
+                stats[name].append(
+                    (time.perf_counter() - then, r.is_success, count[0], r.status_code)
+                )
+                counter.reset(token)
+                return r.json() if r.is_success else None
+
+            async def worker(actor):
+                while time.monotonic() < deadline:
+                    await request("inbox", 1, "/inbox")
+                    d = await request("draft", actor, "/requests", FORM)
+                    if not d:
+                        continue
+                    data = dict(version=1)
+                    if args.template:
+                        route = await request("preview", actor, f"/requests/{d['id']}/route")
+                        if not route:
+                            continue
+                        data["route_token"] = route["route_token"]
+                    row = await request("submit", actor, f"/requests/{d['id']}/submit", data)
+                    if args.template and row:
+                        row = await request("detail", 1, f"/requests/{d['id']}")
+                    if row:
+                        await request(
+                            "approve",
+                            1,
+                            f"/requests/{row['id']}/decisions",
+                            dict(
+                                version=row["version"],
+                                step_id=row["current_step_id"],
+                                node_task_id=row["node_task_id"],
+                                action="approve",
+                            ),
+                        )
+
+            await asyncio.gather(watch(), *(worker(first + i) for i in range(n)))
+            if not warm:
+                metrics = {}
+                for name, rows in stats.items():
+                    if not rows:
+                        raise RuntimeError(f"{name} 无样本")
+                    ms, ok, sql, codes = zip(*rows)
+                    metrics[name] = dict(
+                        **summarize(ms, ok),
+                        mean_sql=round(sum(sql) / len(sql), 2),
+                        observed_lock_waits=waits[name],
+                        statuses={code: codes.count(code) for code in set(codes)},
+                    )
+                report["runs"].append(
+                    dict(
+                        workers=n,
+                        metrics=metrics,
+                        lock_samples=len(locks),
+                        samples_waiting=sum(v > 0 for v in locks),
+                        max_waiting=max(locks, default=0),
+                    )
+                )
+                save()
+    async with probe.connect() as conn:
+        report["unfinished_new_requests"] = await conn.scalar(
+            text("SELECT count(*) FROM office_requests WHERE id>100000 AND status!='approved'")
+        )
+        report["active_tasks"] = await conn.scalar(
+            text("SELECT count(*) FROM flow_tasks WHERE state IN ('pending','claimed')")
+        )
+        save()
+    return report
+
+
+def main() -> None:
+    import asyncio
+
+    try:
+        asyncio.run(run(parse_args()))
+    except (ValueError, RuntimeError) as exc:
+        raise SystemExit(str(exc)) from None
+
+
+if __name__ == "__main__":
+    main()
