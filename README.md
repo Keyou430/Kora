@@ -4,6 +4,7 @@ Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/port
 
 - [公共流程接入与验收记录](docs/Kora-下一阶段验收记录.md) · [管理员配置与接入规则](docs/office-pilot-runbook.md#公共流程与本地复验) · [业务离线预演](docs/Kora-业务适配.md)
 - [第三轮待办优化与规模回归](docs/Kora-下一阶段验收记录.md#第三轮待办优化与规模回归)
+- [60 并发连接调度与多模板压测](docs/Kora-下一阶段验收记录.md#连接调度与多模板压测)
 - [模板积压与并发复测](docs/Kora-下一阶段验收记录.md#存量模板并发复测) · [隔离压测及 PostgreSQL 连接预算](docs/office-pilot-runbook.md#隔离验证)
 - [前期实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
 - [桌面工作台](docs/预览/统一集成/联调-1440-主管首页.png) 与 [手机办事大厅](docs/预览/统一集成/联调-390-office.png)
