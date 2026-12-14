@@ -157,11 +157,12 @@ def _send_email(cfg, address, text):
     mail["To"] = address
     mail["Subject"] = "Kora 办公提醒"
     mail.set_content(text)
+    context = ssl.create_default_context()
     with smtplib.SMTP_SSL(
         cfg.smtp_host,
         cfg.smtp_port,
         timeout=cfg.smtp_timeout_seconds,
-        context=ssl.create_default_context(),
+        context=context,
     ) as client:
         client.login(cfg.smtp_username, cfg.smtp_password.get_secret_value())
         client.send_message(mail)

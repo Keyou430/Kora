@@ -173,6 +173,11 @@ async def test_provider_formats(monkeypatch):
     monkeypatch.setattr(cfg, "smtp_password", SecretStr("test"))
     monkeypatch.setattr(cfg, "smtp_host", "smtp.example.com")
     await send_notice("email", 2, 3, "example@example.com")
+    import ssl
+
+    context = smtp.call_args.kwargs["context"]
+    assert context.check_hostname
+    assert context.verify_mode == ssl.CERT_REQUIRED
     assert smtp.return_value.__enter__.return_value.send_message.call_count == 1
 
     from app.services.office_delivery import DeliveryRejected
