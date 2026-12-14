@@ -22,6 +22,7 @@ from app.routers.portal import require_internal_member
 from app.services.office_commands import begin, finish
 from app.services.office_delivery import EVENT
 from app.services.office_requests import views
+from app.services.flow_actions import office_ids, disqualified
 
 router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
@@ -32,7 +33,20 @@ Apply = Annotated[OrganizationContext, Depends(require_permission("office:apply"
 
 @router.get("/capabilities")
 async def capabilities(ctx: Apply):
-    return {"model": get_settings().hermes_use_http}
+    settings = get_settings()
+    return {
+        "model": settings.hermes_use_http,
+        "retrieval": bool(
+            settings.rag_embedding_enabled
+            and settings.rag_query_embedding_url
+            and settings.rag_query_embedding_token
+        ),
+        "report": bool(
+            settings.hermes_use_http
+            and settings.hermes_api_key
+            and settings.hermes_api_key.get_secret_value()
+        ),
+    }
 
 
 @router.post("/messages/read-all")
@@ -68,7 +82,10 @@ async def read_all(
 async def search(db: DB, ctx: Apply, q: str = Query(min_length=1, max_length=64)):
     r, s, m = OfficeRequest, ApprovalStep, OrganizationMembership
     org, member = ctx.organization_id, ctx.membership.id
-    visible = r.applicant_id == member
+    visible = or_(
+        r.applicant_id == member,
+        r.id.in_(office_ids(org, member, denied=await disqualified(db, org, member))),
+    )
     if has_permission(ctx.membership, "office:review"):
         visible = or_(
             visible,
@@ -76,6 +93,7 @@ async def search(db: DB, ctx: Apply, q: str = Query(min_length=1, max_length=64)
             .where(
                 s.organization_id == org,
                 s.request_id == r.id,
+                s.request_id.not_in(office_ids(org)),
                 s.reviewer_id == member,
                 or_(s.status == "active", s.decided_at.is_not(None)),
             )

@@ -49,13 +49,23 @@ async def unit_of(db, org, member):
     )
 
 
-async def candidates(db, org, node, applicant, kind, *, strict=True):
+def eligible_for(org, node, kind):
     permission = "office:review" if node.action == "approve" else "office:apply"
     if kind == "project":
         permission = "work_items:write"
     if kind == "report":
         permission = "pipeline:read"
     q = eligible(org, permission)
+    if kind == "report":
+        for code in ("decisions:read", "decisions:decide"):
+            q = q.where(M.id.in_(eligible(org, code).correlate(None)))
+    if kind == "project":
+        q = q.where(M.id.in_(eligible(org, "projects:read").correlate(None)))
+    return q
+
+
+async def candidates(db, org, node, applicant, kind, *, strict=True):
+    q = eligible_for(org, node, kind)
     requested = None
     if node.source == "members":
         requested = list(dict.fromkeys(node.members))
@@ -190,7 +200,7 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
     return result
 
 
-async def chosen(db, org, kind, applicant, amount=0):
+async def selected_template(db, org, kind, applicant):
     unit = await unit_of(db, org, applicant)
     # 部门配置优先。停用后不能无声降级至原有弱审批。
     t = await db.scalar(
@@ -199,6 +209,11 @@ async def chosen(db, org, kind, applicant, amount=0):
         .order_by(T.unit_id.desc(), T.revision.desc())
         .limit(1)
     )
+    return t, unit
+
+
+async def chosen(db, org, kind, applicant, amount=0):
+    t, unit = await selected_template(db, org, kind, applicant)
     if not t:
         return None
     if t.state != "published":
@@ -224,6 +239,14 @@ async def versions(db, org, kind, unit):
     )
 
 
+def draft_token(t):
+    if not t or t.revision:
+        return None
+    return hashlib.sha256(
+        json.dumps([t.id, t.author_id, t.nodes, t.reason], sort_keys=True).encode()
+    ).hexdigest()
+
+
 def public(t):
     return dict(
         id=t.id,
@@ -233,6 +256,9 @@ def public(t):
         nodes=t.nodes,
         state=t.state,
         reason=t.reason,
+        author_id=t.author_id,
+        created_at=t.created_at,
+        draft_token=draft_token(t),
     )
 
 
@@ -250,6 +276,9 @@ async def save(db, ctx, data, state):
         await validate_definition(db, org, data)
     nodes = [n.model_dump() for n in data.nodes] if hasattr(data, "nodes") else []
     draft = next((t for t in records if t.revision == 0), None)
+    # 发布版本和草稿分别校验。两位管理员并发编辑未发布草稿时不会互相覆盖。
+    if state != "disabled" and data.draft_token != draft_token(draft):
+        raise HTTPException(409, "草稿已变更，请先核对管理员的最新修改")
     if draft and state == "draft":
         t = draft
     else:

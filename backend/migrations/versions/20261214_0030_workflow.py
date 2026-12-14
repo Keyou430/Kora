@@ -31,17 +31,17 @@ def link(key, table="organization_memberships"):
 
 
 def upgrade():
-    I, S = sa.Integer, sa.String
+    S = sa.String
     op.create_table(
         "flow_templates",
         *base(),
         *cols(
             kind=S(32),
-            unit_id=I,
-            revision=I,
+            unit_id=sa.Integer,
+            revision=sa.Integer,
             state=S(16),
             nodes=sa.JSON,
-            author_id=I,
+            author_id=sa.Integer,
             reason=S(300),
         ),
         sa.UniqueConstraint("organization_id", "kind", "unit_id", "revision"),
@@ -51,15 +51,15 @@ def upgrade():
         *base(),
         *cols(
             kind=S(32),
-            resource_id=I,
-            resource_version=I,
-            applicant_id=I,
-            template_id=I,
-            revision=I,
+            resource_id=sa.Integer,
+            resource_version=sa.Integer,
+            applicant_id=sa.Integer,
+            template_id=sa.Integer,
+            revision=sa.Integer,
             nodes=sa.JSON,
-            cursor=I,
-            cycle=I,
-            version=I,
+            cursor=sa.Integer,
+            cycle=sa.Integer,
+            version=sa.Integer,
             status=S(16),
         ),
         sa.UniqueConstraint("organization_id", "kind", "resource_id", "resource_version"),
@@ -70,10 +70,10 @@ def upgrade():
         "flow_tasks",
         *base(),
         *cols(
-            run_id=I,
-            position=I,
-            cycle=I,
-            member_id=I,
+            run_id=sa.Integer,
+            position=sa.Integer,
+            cycle=sa.Integer,
+            member_id=sa.Integer,
             action=S(32),
             name=S(80),
             state=S(16),

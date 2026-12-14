@@ -5,13 +5,15 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, func, literal, select, union_all, or_, and_, case
+from sqlalchemy import BigInteger, String, cast, func, literal, select, union_all, or_, and_, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.office_flow import FlowRun, FlowTask
+from app.services.flow_actions import ACTIVE, OFFICE, office_ids, disqualified
 from app.auth.dependencies import OrganizationContext, has_permission
 from app.models import ApprovalStep, OfficeRequest, WorkItem, Reminder, User, OrganizationMembership
 
-Source = Literal["approval", "work_item", "reminder"]
+Source = Literal["approval", "work_item", "reminder", "flow", "project", "report"]
 
 
 class InboxQuery(BaseModel):
@@ -36,33 +38,71 @@ class InboxPage(BaseModel):
     next_cursor: str | None
 
 
-def sources(ctx):
+def sources(ctx, denied):
     org, mid = ctx.organization_id, ctx.membership.id
-    a, r, w, m = ApprovalStep, OfficeRequest, WorkItem, Reminder
+    a, w, m = ApprovalStep, WorkItem, Reminder
     if has_permission(ctx.membership, "office:review"):
         yield (
             select(
                 literal("approval").label("kind"),
                 a.id.label("sid"),
                 a.request_id.label("target"),
-                (func.coalesce(User.display_name, User.username) + "的" + case({
-                    "leave": "请假申请", "expense": "费用报销", "certificate": "人事证明",
-                    "attendance": "考勤补签", "general": "通用申请", "seal": "用印申请",
-                    "repair": "报修工单", "asset": "资产借用",
-                }, value=r.kind, else_="申请")).label("title"),
+                literal(None, String).label("title"),
                 cast(a.activated_at, String).label("at"),
             )
             .select_from(a)
-            .join(r, r.id == a.request_id)
-            .join(OrganizationMembership, OrganizationMembership.id == r.applicant_id)
-            .join(User, User.id == OrganizationMembership.user_id)
             .where(
                 a.organization_id == org,
-                r.organization_id == org,
                 a.status == "active",
                 a.reviewer_id == mid,
+                a.request_id.not_in(office_ids(org)),
             )
         )
+    t, f = FlowTask, FlowRun
+    source = case(
+        (f.kind == "project", "project"),
+        (f.kind == "report", "report"),
+        (t.action == "approve", "approval"),
+        else_="flow",
+    )
+    yield (
+        select(
+            source.label("kind"),
+            case((source == "approval", cast(t.id, BigInteger) + 2147483647), else_=t.id).label(
+                "sid"
+            ),
+            f.resource_id.label("target"),
+            t.name.label("title"),
+            cast(t.created_at, String).label("at"),
+        )
+        .select_from(t)
+        .join(f, f.id == t.run_id)
+        .where(
+            f.organization_id == org,
+            t.organization_id == org,
+            t.member_id == mid,
+            t.id.not_in(denied),
+            t.state.in_(ACTIVE),
+            f.status == "active",
+            or_(
+                and_(
+                    f.kind == "report",
+                    has_permission(ctx.membership, "pipeline:read"),
+                    has_permission(ctx.membership, "decisions:decide"),
+                    has_permission(ctx.membership, "decisions:read"),
+                ),
+                and_(
+                    f.kind == "project",
+                    has_permission(ctx.membership, "projects:read"),
+                    has_permission(ctx.membership, "work_items:write"),
+                ),
+                and_(
+                    f.kind.in_(OFFICE),
+                    (t.action != "approve") | has_permission(ctx.membership, "office:review"),
+                ),
+            ),
+        )
+    )
     if has_permission(ctx.membership, "work_items:read"):
         yield select(
             literal("work_item").label("kind"),
@@ -73,6 +113,7 @@ def sources(ctx):
         ).where(
             w.organization_id == org,
             w.assignee_membership_id == mid,
+            w.id.not_in(select(f.resource_id).where(f.organization_id == org, f.kind == "project")),
             w.status.in_(("pending", "in_progress")),
         )
     if has_permission(ctx.membership, "reminders:read"):
@@ -87,7 +128,7 @@ def sources(ctx):
 
 async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQuery) -> InboxPage:
     counts = dict(approval=0, work_item=0, reminder=0)
-    parts = list(sources(ctx))
+    parts = list(sources(ctx, await disqualified(db, ctx.organization_id, ctx.membership.id)))
     if not parts:
         return InboxPage(items=[], total=0, counts=counts, next_cursor=None)
     index = union_all(*parts).subquery()
@@ -108,9 +149,9 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
             at, source, sid = value
             if (
                 not isinstance(at, str)
-                or source not in counts
+                or source not in (*counts, "flow", "project", "report")
                 or type(sid) is not int
-                or not 0 < sid <= 2147483647
+                or not 0 < sid <= 4294967294
             ):
                 raise ValueError
         except (TypeError, ValueError):
@@ -126,21 +167,67 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
     rows = (
         await db.execute(stmt.order_by(c.at.desc(), c.kind, c.sid).limit(query.limit + 1))
     ).all()
+    # 先从任务表取本页标识，再批量读取申请标题。避免计数和排序重复连接十万条业务记录。
+    r = OfficeRequest
+    ids = [
+        row.target for row in rows[: query.limit] if row.kind == "approval" and row.title is None
+    ]
+    titles = {}
+    if ids:
+        titles = dict(
+            (
+                await db.execute(
+                    select(
+                        r.id,
+                        (
+                            func.coalesce(User.display_name, User.username)
+                            + "的"
+                            + case(
+                                {
+                                    "leave": "请假申请",
+                                    "expense": "费用报销",
+                                    "certificate": "人事证明",
+                                    "attendance": "考勤补签",
+                                    "general": "通用申请",
+                                    "seal": "用印申请",
+                                    "repair": "报修工单",
+                                    "asset": "资产借用",
+                                },
+                                value=r.kind,
+                                else_="申请",
+                            )
+                        ).label("title"),
+                    )
+                    .join(OrganizationMembership, OrganizationMembership.id == r.applicant_id)
+                    .join(User, User.id == OrganizationMembership.user_id)
+                    .where(
+                        r.organization_id == ctx.organization_id,
+                        OrganizationMembership.organization_id == ctx.organization_id,
+                        r.id.in_(ids),
+                    )
+                )
+            ).all()
+        )
     items = []
     for row in rows[: query.limit]:
         href = {
             "approval": "/office?requestId=",
+            "flow": "/office?requestId=",
+            "project": "/projects?task=",
+            "report": "/pipeline?review=",
             "work_item": "/work-items?id=",
             "reminder": "/reminders?id=",
         }[row.kind] + str(row.target)
         actions = ["view"]
-        if row.kind != "approval" and has_permission(ctx.membership, row.kind + "s:write"):
+        if row.kind in ("work_item", "reminder") and has_permission(
+            ctx.membership, row.kind + "s:write"
+        ):
             actions.append("complete")
         items.append(
             InboxItem(
                 source_type=row.kind,
                 source_id=row.sid,
-                title=row.title,
+                title=row.title or titles.get(row.target, "申请"),
                 href=href,
                 allowed_actions=actions,
                 at=row.at,

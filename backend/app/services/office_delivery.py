@@ -61,11 +61,21 @@ async def remind_due(db, limit=100):
     )
     from app.services.office_requests import reviewers
 
+    from app.services.flow_actions import office_ids, ACTIVE, message_target, node_of
+    from app.models.office_flow import FlowTask, FlowRun
+    from app.services.office_flow import candidates
+
     steps = (
         await db.scalars(
             select(s)
             .join(r, (r.id == s.request_id) & (r.organization_id == s.organization_id))
-            .where(s.status == "active", r.status == "processing", s.activated_at <= cutoff, ~done)
+            .where(
+                s.status == "active",
+                r.status == "processing",
+                s.activated_at <= cutoff,
+                ~done,
+                s.request_id.not_in(office_ids(s.organization_id).correlate(s)),
+            )
             .order_by(s.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
@@ -87,6 +97,53 @@ async def remind_due(db, limit=100):
             )
         )
         enqueue(db, org, member, step.request_id, key)
+        count += 1
+    # 新流程催办按成员任务和轮次生成，避免只催到会签第一人。
+    t, f = FlowTask, FlowRun
+    due_key = literal("due/") + cast(t.id, String) + "/" + day
+    sent = (
+        select(OfficeMessage.id)
+        .where(
+            OfficeMessage.organization_id == f.organization_id, OfficeMessage.event_key == due_key
+        )
+        .exists()
+    )
+    rows = await db.execute(
+        select(t, f)
+        .join(f, t.run_id == f.id)
+        .where(
+            t.organization_id == f.organization_id,
+            f.status == "active",
+            t.state.in_(ACTIVE),
+            t.due_at <= now,
+            ~sent,
+        )
+        .order_by(t.id)
+        .limit(max(0, limit - count))
+        .with_for_update(skip_locked=True)
+    )
+    for task, run in rows:
+        valid = await candidates(
+            db,
+            run.organization_id,
+            node_of(run, task.position),
+            run.applicant_id,
+            run.kind,
+            strict=False,
+        )
+        if task.member_id not in valid:
+            continue
+        key = f"due/{task.id}/{day}"
+        db.add(
+            OfficeMessage(
+                organization_id=run.organization_id,
+                recipient_id=task.member_id,
+                **message_target(run),
+                event_key=key,
+                summary="节点已超时，请及时办理",
+            )
+        )
+        enqueue(db, run.organization_id, task.member_id, run.resource_id, key)
         count += 1
     await db.commit()
     return count
@@ -146,6 +203,39 @@ async def recipient(db, job):
     member = data["member"]
     if data["channel"] not in channels(org, member):
         return None
+    flow_notice = data["key"].startswith(("flow/", "due/"))
+    external_run = None
+    if flow_notice:
+        from app.services.flow_actions import OFFICE, ACTIVE, node_of
+        from app.models.office_flow import FlowTask, FlowRun
+        from app.services.office_flow import candidates
+
+        parts = data["key"].split("/")
+        tid = int(parts[2] if parts[0] == "flow" else parts[1])
+        pair = (
+            await db.execute(
+                select(FlowTask, FlowRun)
+                .join(FlowRun, FlowRun.id == FlowTask.run_id)
+                .where(
+                    FlowTask.organization_id == org,
+                    FlowTask.id == tid,
+                    FlowTask.member_id == member,
+                    FlowTask.state.in_(ACTIVE),
+                    FlowRun.organization_id == org,
+                    FlowRun.status == "active",
+                    FlowRun.resource_id == data["request"],
+                )
+            )
+        ).first()
+        if not pair:
+            return None
+        task, run = pair
+        if run.kind not in OFFICE:
+            external_run = run.id
+        if member not in await candidates(
+            db, org, node_of(run, task.position), run.applicant_id, run.kind, strict=False
+        ):
+            return None
     m, r, s = OrganizationMembership, OfficeRequest, ApprovalStep
     return (
         await db.execute(
@@ -157,7 +247,7 @@ async def recipient(db, job):
                 OfficeMessage,
                 (OfficeMessage.recipient_id == m.id) & (OfficeMessage.organization_id == org),
             )
-            .join(r, (r.id == OfficeMessage.request_id) & (r.organization_id == org))
+            .outerjoin(r, (r.id == OfficeMessage.request_id) & (r.organization_id == org))
             .where(
                 m.organization_id == org,
                 m.id == member,
@@ -169,8 +259,11 @@ async def recipient(db, job):
                 OfficeMessage.event_key == data["key"],
                 OfficeMessage.read_at.is_(None),
                 OfficeMessage.superseded_at.is_(None),
-                r.id == data["request"],
+                OfficeMessage.flow_run_id == external_run
+                if external_run
+                else r.id == data["request"],
                 or_(
+                    flow_notice,
                     r.applicant_id == member,
                     (m.id.in_(reviewers(org).correlate(None)))
                     & select(s.id)
@@ -226,7 +319,9 @@ async def deliver_due(db, send=send_notice, limit=100):
                 # 只保留低敏状态类别，避免异常原文泄露地址、响应正文或密钥。
                 job.payload = {
                     **job.payload,
-                    "last_outcome": "rejected" if isinstance(error, DeliveryRejected) else "unknown",
+                    "last_outcome": "rejected"
+                    if isinstance(error, DeliveryRejected)
+                    else "unknown",
                 }
             else:
                 job.status = "sent"

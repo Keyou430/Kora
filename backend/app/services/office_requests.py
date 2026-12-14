@@ -20,6 +20,8 @@ from app.schemas.office import RequestView, BusinessInput
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
 from app.services.office_flow import chosen
+from app.services import flow_actions as flow
+from app.models.office_flow import FlowRun, FlowTask
 from app.services.office_commands import begin, finish, notify
 from app.models.office_business import BusinessDetail, OfficeBudget, OfficeAsset, AssetAssignment
 
@@ -68,10 +70,17 @@ async def resolve_chain(db: AsyncSession, ctx: OrganizationContext, levels: int)
     return ids[1:]
 
 
-def allowed(ctx, row, steps):
+def allowed(ctx, row, steps, tasks=None):
     actor = ctx.membership.id
     if actor == row.applicant_id:
         return {"draft": ["edit", "submit"], "rejected": ["resubmit"]}.get(row.status, ["view"])
+    if tasks is not None:
+        mine = flow.current_task(tasks, actor)
+        if mine and mine.action == "approve" and has_permission(ctx.membership, "office:review"):
+            return ["approve", "reject"]
+        if mine or any(t.member_id == actor and t.decided_at for t in tasks):
+            return ["view"]
+        return []
     if has_permission(ctx.membership, "office:review"):
         if any(s.reviewer_id == actor and s.status == "active" for s in steps):
             return ["approve", "reject"]
@@ -131,6 +140,25 @@ async def views(db, ctx, rows):
     people = {r.applicant_id for r in rows} | {
         s.reviewer_id for steps in grouped.values() for s in steps
     }
+    runs = {
+        run.resource_id: run
+        for run in await db.scalars(
+            select(FlowRun).where(
+                FlowRun.organization_id == org,
+                FlowRun.kind.in_(flow.OFFICE),
+                FlowRun.resource_id.in_(ids),
+            )
+        )
+    }
+    by_run = {run.id: [] for run in runs.values()}
+    if by_run:
+        for task in await db.scalars(
+            select(FlowTask)
+            .where(FlowTask.organization_id == org, FlowTask.run_id.in_(by_run))
+            .order_by(FlowTask.id)
+        ):
+            by_run[task.run_id].append(task)
+            people.add(task.member_id)
     names = dict(
         (
             await db.execute(
@@ -144,9 +172,24 @@ async def views(db, ctx, rows):
         ).all()
     )
     result = []
+    denied = await flow.invalid_tasks(
+        db,
+        org,
+        [
+            (t, r)
+            for r in runs.values()
+            for t in by_run[r.id]
+            if t.member_id == ctx.membership.id and t.state in flow.ACTIVE
+        ],
+    )
     for row in rows:
         steps = grouped[row.id]
-        actions = allowed(ctx, row, steps)
+        run = runs.get(row.id)
+        tasks = by_run[run.id] if run else None
+        if tasks and denied:
+            tasks = [t for t in tasks if t.id not in denied]
+        summary = flow.view(run, tasks, ctx.membership.id, names) if run else None
+        actions = allowed(ctx, row, steps, tasks)
         if not actions:
             raise HTTPException(404, "找不到申请")
         detail = details.get(row.id)
@@ -158,6 +201,8 @@ async def views(db, ctx, rows):
                     **{c.name: getattr(row, c.name) for c in row.__table__.columns},
                     "applicant_name": names[row.applicant_id],
                     "allowed_actions": actions,
+                    "workflow": summary,
+                    "node_task_id": summary["node_task_id"] if summary else None,
                     "start_date": detail.start_date if detail else None,
                     "end_date": detail.end_date if detail else None,
                     "leave_type": detail.leave_type if detail else None,
@@ -202,16 +247,20 @@ async def draft(db, ctx, data, key, request_id=None):
         )
         if business:
             try:
-                validated = BusinessInput.model_validate({
-                    "kind":row.kind,"reason":business.reason,"fields":business.fields,
-                    **data.model_dump(exclude={"version"}, exclude_none=True)
-                })
+                validated = BusinessInput.model_validate(
+                    {
+                        "kind": row.kind,
+                        "reason": business.reason,
+                        "fields": business.fields,
+                        **data.model_dump(exclude={"version"}, exclude_none=True),
+                    }
+                )
             except ValidationError:
                 raise HTTPException(422, "请核对申请字段与模板") from None
             business.reason, business.fields = validated.reason, validated.fields
         elif detail:
             if hasattr(data, "fields"):
-                raise HTTPException(422,"请假模板不接受其他业务字段")
+                raise HTTPException(422, "请假模板不接受其他业务字段")
             for field, value in data.model_dump(exclude={"version"}, exclude_none=True).items():
                 setattr(detail, field, value)
             if detail.end_date < detail.start_date:
@@ -220,7 +269,11 @@ async def draft(db, ctx, data, key, request_id=None):
     else:
         if data.previous_id is not None:
             old, _ = await load(db, ctx, data.previous_id)
-            if old.applicant_id != ctx.membership.id or old.status != "rejected" or old.kind != data.kind:
+            if (
+                old.applicant_id != ctx.membership.id
+                or old.status != "rejected"
+                or old.kind != data.kind
+            ):
                 raise HTTPException(404, "找不到可重提申请")
         row = OfficeRequest(
             organization_id=org,
@@ -248,9 +301,18 @@ async def draft(db, ctx, data, key, request_id=None):
     return await complete(db, ctx, row, cmd)
 
 
-async def route_for(db,row):
-    business=await db.scalar(select(BusinessDetail).filter_by(organization_id=row.organization_id,request_id=row.id))
-    return await chosen(db,row.organization_id,row.kind,row.applicant_id,business.fields.get("amount_cents",0) if business else 0)
+async def route_for(db, row):
+    business = await db.scalar(
+        select(BusinessDetail).filter_by(organization_id=row.organization_id, request_id=row.id)
+    )
+    return await chosen(
+        db,
+        row.organization_id,
+        row.kind,
+        row.applicant_id,
+        business.fields.get("amount_cents", 0) if business else 0,
+    )
+
 
 async def submit(db, ctx, request_id, data, key):
     cmd = await begin(db, ctx, "submit", request_id, data, key)
@@ -271,10 +333,16 @@ async def submit(db, ctx, request_id, data, key):
     ):
         raise HTTPException(422, "请填写申请事由")
 
-    route=await route_for(db,row)
-    if data.route_token!=(route["route_token"] if route else None):
-        raise HTTPException(409,"流程已变更，请重新预览后提交",headers={"X-Office-Conflict":"configuration"})
-    chain=([n["actors"][0] for n in route["nodes"] if n["action"]=="approve"] if route else await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id)))
+    route = await route_for(db, row)
+    if data.route_token != (route["route_token"] if route else None):
+        raise HTTPException(
+            409, "流程已变更，请重新预览后提交", headers={"X-Office-Conflict": "configuration"}
+        )
+    chain = (
+        [n["actors"][0] for n in route["nodes"] if n["action"] == "approve"]
+        if route
+        else await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id))
+    )
     business = await db.scalar(
         select(BusinessDetail).filter_by(organization_id=ctx.organization_id, request_id=row.id)
     )
@@ -349,5 +417,8 @@ async def submit(db, ctx, request_id, data, key):
                 membership_id=row.applicant_id,
             )
         )
-    notify(db, row, chain[0], "新申请待审批")
+    if route:
+        await flow.start(db, ctx.organization_id, row.kind, row.id, row.applicant_id, route)
+    else:
+        notify(db, row, chain[0], "新申请待审批")
     return await complete(db, ctx, row, cmd)

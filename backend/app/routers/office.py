@@ -13,9 +13,10 @@ from app.schemas.office import (
     BusinessEditInput,
     RequestView,
 )
+from app.services.flow_actions import office_ids
 from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
-from app.schemas.office_flow import Submit
+from app.schemas.office_flow import Submit, TaskAction
 from app.schemas.office import DecisionInput, ReassignInput
 from app.services import office_reassignment
 from app.services.office_inbox import InboxPage, InboxQuery, list_inbox
@@ -47,12 +48,20 @@ async def detail(request_id: int, db: DB, ctx: Apply):
 
 
 @router.get("/requests/{request_id}/route")
-async def route_preview(request_id:int,db:DB,ctx:Apply):
-    row,_=await requests.load(db,ctx,request_id)
-    if row.applicant_id!=ctx.membership.id or row.status!="draft":raise HTTPException(404,"找不到草稿")
-    route=await requests.route_for(db,row)
-    if not route:return {"nodes":[],"route_token":None}
-    return {"route_token":route["route_token"],"nodes":[{"name":n["name"],"action":n["action"],"mode":n["mode"]} for n in route["nodes"]]}
+async def route_preview(request_id: int, db: DB, ctx: Apply):
+    row, _ = await requests.load(db, ctx, request_id)
+    if row.applicant_id != ctx.membership.id or row.status != "draft":
+        raise HTTPException(404, "找不到草稿")
+    route = await requests.route_for(db, row)
+    if not route:
+        return {"nodes": [], "route_token": None}
+    return {
+        "route_token": route["route_token"],
+        "nodes": [
+            {"name": n["name"], "action": n["action"], "mode": n["mode"]} for n in route["nodes"]
+        ],
+    }
+
 
 @router.post("/requests/{request_id}/submit", response_model=RequestView)
 async def submit(request_id: int, data: Submit, db: DB, ctx: Apply, key: Key):
@@ -78,9 +87,11 @@ async def listing(
         if not has_permission(ctx.membership, "office:review"):
             raise HTTPException(403, "无办理权限")
         stmt = stmt.where(
-            OfficeRequest.id.in_(
+            OfficeRequest.id.in_(office_ids(ctx.organization_id, ctx.membership.id, handled=True))
+            | OfficeRequest.id.in_(
                 select(ApprovalStep.request_id).where(
                     ApprovalStep.organization_id == ctx.organization_id,
+                    ApprovalStep.request_id.not_in(office_ids(ctx.organization_id)),
                     ApprovalStep.reviewer_id == ctx.membership.id,
                     ApprovalStep.decided_at.is_not(None),
                 )
@@ -97,9 +108,23 @@ Review = Annotated[OrganizationContext, Depends(require_permission("office:revie
 Admin = Annotated[OrganizationContext, Depends(require_permission("office:reassign"))]
 
 
+@router.post("/flows/{run_id}/reassign")
+async def reassign_flow(run_id: int, data: ReassignInput, db: DB, ctx: Admin, key: Key):
+    if not has_permission(ctx.membership, "org:admin"):
+        raise HTTPException(403, "仅管理员可以改派")
+    return await office_reassignment.reassign_external(db, ctx, run_id, data, key)
+
+
 @router.post("/requests/{request_id}/reassign")
 async def reassign(request_id: int, data: ReassignInput, db: DB, ctx: Admin, key: Key):
     return await office_reassignment.reassign(db, ctx, request_id, data, key)
+
+
+@router.post("/requests/{request_id}/actions", response_model=RequestView)
+async def execute_node(request_id: int, data: TaskAction, db: DB, ctx: Apply, key: Key):
+    from app.services.office_handover import execute
+
+    return await execute(db, ctx, request_id, data, key)
 
 
 @router.post("/requests/{request_id}/decisions", response_model=RequestView)

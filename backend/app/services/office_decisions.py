@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext
 from app.schemas.office import DecisionInput, RequestView
+from app.services import flow_actions as flow
 from app.services.office_commands import begin, notify
 from app.services.office_requests import allowed, check_version, complete, load
 from app.models.office_business import BusinessDetail, OfficeBudget, AssetAssignment
@@ -16,7 +17,8 @@ async def decide(
 ) -> RequestView:
     cmd = await begin(db, ctx, "decide", request_id, data, key)
     row, steps = await load(db, ctx, request_id, lock=True)
-    actions = allowed(ctx, row, steps)
+    run = await flow.get_run(db, ctx.organization_id, row.kind, row.id, lock=True)
+    actions = allowed(ctx, row, steps, await flow.tasks(db, run) if run else None)
     if not actions:
         raise HTTPException(404, "找不到申请")
     if cmd.result:
@@ -26,7 +28,15 @@ async def decide(
     if data.action not in actions or not active or active.id != data.step_id:
         raise HTTPException(403, "仅当前审批人可办理本步骤")
     now = datetime.now(UTC)
-    active.status = "approved" if data.action == "approve" else "rejected"
+    if run:
+        outcome = await flow.apply(db, ctx, run, data.node_task_id, data.action, data.comment)
+        if outcome == "pending":
+            row.version += 1
+            return RequestView.model_validate(await complete(db, ctx, row, cmd))
+        active.status = outcome
+        active.reviewer_id = ctx.membership.id
+    else:
+        active.status = "approved" if data.action == "approve" else "rejected"
     active.comment = data.comment
     active.decided_at = now
     row.version += 1
@@ -37,7 +47,8 @@ async def decide(
         following = waiting[0]
         following.status = "active"
         following.activated_at = now
-        notify(db, row, following.reviewer_id, "新申请待审批")
+        if not run:
+            notify(db, row, following.reviewer_id, "新申请待审批")
     else:
         for s in waiting:
             s.status = "skipped"

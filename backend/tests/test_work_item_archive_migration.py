@@ -65,16 +65,28 @@ def test_migrations_upgrade_a_fresh_sqlite_database_to_head(
             for row in connection.execute("PRAGMA table_info('pipeline_runs')").fetchall()
         }
 
+        flow_tables = {
+            name
+            for (name,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'flow_%'"
+            )
+        }
         office_tables = {
             name for (name,) in connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'office_%'"
             )
         }
 
-    assert version == ("20261214_0029",)
+    assert version == ("20261214_0032",)
+    assert {"flow_templates", "flow_runs", "flow_tasks"}.issubset(flow_tables)
     assert {
-        "office_requests", "office_approval_steps", "office_messages",
-        "office_leave_details", "office_commands",
+        "office_requests",
+        "office_approval_steps",
+        "office_messages",
+        "office_leave_details",
+        "office_commands",
+        "office_controlled_attachments",
+        "office_clock_events",
     }.issubset(office_tables)
     assert table_sql is not None
     assert "ck_work_items_task_scope" in table_sql[0]

@@ -40,7 +40,12 @@ async def finish(db, ctx, cmd, result, details=None):
         db,
         ctx.membership,
         action="office." + cmd.action,
-        resource_type={"read": "office_message","read_all":"organization_membership"}.get(cmd.action,"office_request"),
+        resource_type={
+            "flow_reassign": "flow_run",
+            "project_handover": "work_item",
+            "read": "office_message",
+            "read_all": "organization_membership",
+        }.get(cmd.action, "office_request"),
         resource_id=str(result["id"]),
         details=details or {"version": result.get("version")},
     )

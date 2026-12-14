@@ -95,12 +95,20 @@ class Scope(Input):
 
 
 class Template(Scope):
+    draft_token: str | None = Field(default=None, max_length=64)
     nodes: list[FlowNode] = Field(min_length=1, max_length=32)
 
 
 class Preview(Template):
     applicant_id: PositiveInt
     amount_cents: int = Field(default=0, ge=0)
+
+
+class TaskAction(Version):
+    node_task_id: PositiveInt
+    action: Literal["claim", "complete", "back"]
+    comment: str = Field(default="", max_length=500)
+    rating: int | None = Field(default=None, ge=1, le=5)
 
 
 class Submit(Version):

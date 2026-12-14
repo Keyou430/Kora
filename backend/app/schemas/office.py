@@ -46,9 +46,13 @@ class BusinessInput(Input):
         f = self.fields
         # 只接受对应模板的业务输入。工单状态、办理人和评价均由后续动作写入。
         keys = {
-            "certificate": {"document"}, "general": {"category"}, "seal": {"document", "purpose"},
-            "repair": {"description"}, "attendance": {"action", "clock_time", "date"},
-            "expense": {"category", "amount_cents", "purpose"}, "asset": {"asset_id"}
+            "certificate": {"document"},
+            "general": {"category"},
+            "seal": {"document", "purpose"},
+            "repair": {"description"},
+            "attendance": {"action", "clock_time", "date"},
+            "expense": {"category", "amount_cents", "purpose"},
+            "asset": {"asset_id"},
         }[self.kind]
         if f.keys() - keys or keys - {"purpose"} - f.keys():
             raise ValueError("申请字段与模板不符")
@@ -56,11 +60,15 @@ class BusinessInput(Input):
             if key in ("asset_id", "amount_cents"):
                 if type(value) is not int or not 1 <= value <= 2147483647:
                     raise ValueError("金额或资产编号无效")
-            elif not isinstance(value, str) or not value.strip() or len(value) > (80 if key=="category" else 500):
+            elif (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > (80 if key == "category" else 500)
+            ):
                 raise ValueError("请填写有效的业务字段")
             else:
                 f[key] = value.strip()
-        if self.kind=="attendance":
+        if self.kind == "attendance":
             f["date"] = date.fromisoformat(f["date"]).isoformat()
         if self.kind == "expense":
             amount = f.get("amount_cents")
@@ -113,6 +121,7 @@ class StepView(BaseModel):
 
 
 class DecisionInput(Version):
+    node_task_id: int | None = None
     step_id: int
     action: Literal["approve", "reject"]
     comment: str = Field(default="", max_length=500)
@@ -125,6 +134,7 @@ class DecisionInput(Version):
 
 
 class ReassignInput(Version):
+    node_task_id: int | None = None
     step_id: int
     reviewer_id: int
     reason: str = Field(min_length=1, max_length=300)
@@ -139,6 +149,8 @@ class RequestView(BaseModel):
     status: str
     version: int
     current_step_id: int | None
+    node_task_id: int | None = None
+    workflow: dict | None = None
     allowed_actions: list[str]
     created_at: OfficeTime
     submitted_at: OfficeTime | None

@@ -2,6 +2,7 @@ from datetime import datetime, UTC
 from fastapi import HTTPException
 from sqlalchemy import select, func
 from app.models import OfficeMessage
+from app.models.office_flow import FlowRun
 from app.services.office_commands import begin, finish
 
 
@@ -21,7 +22,23 @@ async def messages(db, ctx, offset, limit):
             )
         )
     ).one()
-    rows = await db.scalars(stmt.order_by(OfficeMessage.id.desc()).offset(offset).limit(limit))
+    rows = list(
+        await db.scalars(stmt.order_by(OfficeMessage.id.desc()).offset(offset).limit(limit))
+    )
+    run_ids = {m.flow_run_id for m in rows if m.flow_run_id}
+    links = (
+        {
+            r.id: ("/projects?task=" if r.kind == "project" else "/pipeline?review=")
+            + str(r.resource_id)
+            for r in await db.scalars(
+                select(FlowRun).where(
+                    FlowRun.id.in_(run_ids), FlowRun.organization_id == ctx.organization_id
+                )
+            )
+        }
+        if run_ids
+        else {}
+    )
     return dict(
         total=total,
         unread=unread,
@@ -29,8 +46,15 @@ async def messages(db, ctx, offset, limit):
             dict(
                 id=m.id,
                 request_id=m.request_id,
-                summary="审批已改派" if m.superseded_at else m.summary,
-                actionable=m.superseded_at is None,
+                href=links.get(m.flow_run_id)
+                if not m.superseded_at and not m.event_key.startswith("cc/")
+                else None,
+                summary=(
+                    "任务已结束" if m.event_key.startswith(("flow/", "due/")) else "审批已改派"
+                )
+                if m.superseded_at
+                else m.summary,
+                actionable=m.superseded_at is None and not m.event_key.startswith("cc/"),
                 created_at=m.created_at,
                 read_at=m.read_at,
             )
