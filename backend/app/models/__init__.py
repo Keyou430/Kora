@@ -60,9 +60,13 @@ from app.models.entities import (
 )
 
 from app.models.office import ApprovalStep, LeaveDetail, OfficeCommand, OfficeMessage, OfficeRequest
+from app.models.office_business import BusinessDetail, OfficeAsset, OfficeBudget, OfficeAttendance, AssetAssignment
+from app.models.office_offline import OfficeControlledAttachment, OfficeClockEvent
 
 __all__ = [
     "ApprovalStep", "LeaveDetail", "OfficeCommand", "OfficeMessage", "OfficeRequest",
+    "BusinessDetail", "OfficeAsset", "OfficeBudget", "OfficeAttendance", "AssetAssignment",
+    "OfficeControlledAttachment", "OfficeClockEvent",
     "AuditEvent",
     "ChannelIdentity",
     "ChatSession",
