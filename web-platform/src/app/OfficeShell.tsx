@@ -7,8 +7,13 @@ import { MessagesPage } from "../pages/MessagesPage";
 import { PortalPage } from "../pages/PortalPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
 import { Brand } from "../pages/OfficeArt";
+import { BusinessPage } from "../pages/BusinessPage";
+import { WorkspaceTools } from "../pages/WorkspaceTools";
+import { InsightsPage, SearchBox } from "../pages/OfficeOverview";
+import { appRoutes } from "./routes";
 import { useCommand, useOfficeQuery } from "../pages/officeHooks";
 import "./office.css";
+import "./workspace.css";
 
 type Props = { runtime: AppRuntime; route: string };
 export function OfficeShell({ runtime, route }: Props) {
@@ -81,15 +86,12 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
   );
   const allowed = user.member_type === "internal" && user.permissions.includes("office:apply");
   const admin = user.permissions.includes("office:reassign");
-  const links = [
-    ["portal", "工作台"],
-    ["inbox", "待办中心"],
-    ["office", "办事大厅"],
-    ["messages", "消息中心"],
-  ];
-  if (user.permissions.includes("org:read")) links.push(["organization", "组织管理"]);
+  const draftKey="kora:draft:"+org+":"+user.membership_id;
+  const links = ["portal","inbox","office","messages","services","projects","calendar","library","assistant","insights","organization"]
+    .flatMap(id=>appRoutes.filter(r=>r.id===id&&r.permissions.every(p=>user.permissions.includes(p))));
+  const canOpen=links.some(item=>item.id===route);
   return (
-    <div className="hx">
+    <div className="hx hx-workspace">
       <div className="hx-top">
         <Brand />
         <select
@@ -110,8 +112,9 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
             </option>
           ))}
         </select>
+        {allowed&&!cmd.pending&&<SearchBox service={service}/>}
         <b>{user.username}</b>
-        <button disabled={cmd.pending} onClick={() => cmd.run(() => auth.store.logout())}>
+        <button disabled={cmd.pending} onClick={() => cmd.run(async() => {sessionStorage.removeItem(draftKey);await auth.store.logout()})}>
           退出
         </button>
       </div>
@@ -122,16 +125,26 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
         <p>正在切换身份…</p>
       ) : (
         <>
-          <nav>
-            {links.map(([id, label]) => (
-              <a href={"/" + id} key={id} aria-current={route === id ? "page" : undefined}>
-                {label}
+          <nav aria-label="办公应用">
+            {links.map(({id, label}) => (
+              <a href={"/" + id} key={id} ref={node=>{
+                // 手机横向导航进入详情后仍需显示当前栏目。
+                if (node && id===route && node.parentElement && node.parentElement.scrollWidth>node.parentElement.clientWidth) {
+                  node.parentElement.scrollLeft=node.offsetLeft-node.parentElement.offsetLeft-12;
+                }
+              }} aria-current={route === id ? "page" : undefined}>
+                <NavIcon id={id}/>{id==="portal"?"工作台":id==="organization"?"组织管理":label}
                 {id === "inbox" || id === "messages" ? (
                   <Counter key={revision} service={service} source={id} />
                 ) : null}
               </a>
             ))}
           </nav>
+          <div className="hx-content">
+          {!canOpen?<p role="alert">当前身份没有此应用的访问权限</p>:<>
+          {route==="services"&&<BusinessPage service={service} admin={admin}/>}
+          {route==="insights"&&<InsightsPage service={service}/>}
+          {(route==="projects"||route==="calendar"||route==="library"||route==="assistant")&&<WorkspaceTools key={route} runtime={runtime} user={user} section={route}/>}
           {route === "portal" && (
             <PortalPage
               service={services.enterprise}
@@ -143,6 +156,7 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
           {route === "office" && (
             <OfficePage
               service={service}
+              draftKey={draftKey}
               requestId={Number(new URLSearchParams(location.search).get("requestId"))}
             />
           )}
@@ -150,16 +164,36 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
           {route === "messages" && <MessagesPage service={service} />}
           {route === "organization" && (
             <OrganizationPage
+              runtime={runtime}
+              canManage={user.permissions.includes("org:admin")}
               service={services.organization}
               cache={auth.cache}
               organizationId={org}
               office={admin ? service : undefined}
             />
           )}
+          </>}
+          </div>
         </>
       )}
     </div>
   );
+}
+function NavIcon({id}:{id:string}){
+  const paths:Record<string,string>={
+    portal:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    inbox:"M20 12v8H4V4h12M8 10l4 4 10-11",
+    office:"M5 3h10l4 4v14H5zM9 11h6M9 15h5M14 3v5h5",
+    messages:"M3 4h18v13H9l-6 4zM8 9h8M8 13h5",
+    services:"M5 3h15v18H5zM9 3v18M13 8h4M13 12h4",
+    projects:"M3 6h7l2 2h9v12H3zM7 14h10",
+    calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h3",
+    library:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    assistant:"M10 3l2.2 6.8L19 12l-6.8 2.2L10 21l-2.2-6.8L1 12l6.8-2.2zM19 2v6M16 5h6",
+    insights:"M3 3v18h18M8 16v-5M13 16V5M18 16V8",
+    organization:"M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"
+  };
+  return <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>
 }
 function Counter({
   service,

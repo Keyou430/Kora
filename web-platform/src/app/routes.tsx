@@ -132,9 +132,10 @@ export const appRoutes: AppRoute[] = [
   {id:"office",label:"办事大厅",path:"/office",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
   {id:"inbox",label:"待办中心",path:"/inbox",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
   {id:"messages",label:"消息中心",path:"/messages",permissions:["office:apply"],status:"react-ready",statuses:standardStatuses},
+  ...[["services","业务台账","office:apply"],["projects","项目协作","projects:read"],["calendar","日程提醒","reminders:read"],["library","知识文档","knowledge:read"],["assistant","智能助手","chat:use"],["insights","数据概览","office:apply"]].map(([id,label,permission]):AppRoute=>({id,label,path:"/"+id,permissions:[permission],status:"react-ready",statuses:standardStatuses})),
 ];
 
-export const officeRoutes = new Set(["portal","office","inbox","messages","organization"]);
+export const officeRoutes = new Set(["portal","office","inbox","messages","organization","services","projects","calendar","library","assistant","insights"]);
 const reactOwnedRouteIds = new Set([
   ...officeRoutes,
   "chat",

@@ -29,7 +29,7 @@ export function InboxPage({
         {compact ? (
           <a href="/inbox">查看全部 ›</a>
         ) : (
-          <select
+          <><a href="/office?scope=handled">已办理</a><select
             aria-label="筛选来源"
             value={source}
             onChange={(e) => {
@@ -43,7 +43,7 @@ export function InboxPage({
                 {v}
               </option>
             ))}
-          </select>
+          </select></>
         )}
       </div>
       {cmd.error && <p role="alert">{cmd.error}</p>}

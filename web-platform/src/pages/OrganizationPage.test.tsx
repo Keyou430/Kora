@@ -6,14 +6,38 @@ import type { OrganizationService } from "../api/services/organizationService";
 import { OrganizationPage } from "./OrganizationPage";
 import type { OfficeService } from "../api/services/officeService";
 
-it("reassigns only from exception metadata",async()=>{
-  const office={exceptions:vi.fn().mockResolvedValue({items:[{id:1,version:3,number:"HX-1",step_id:4,step_order:2,reviewer_name:"原主管",reason:"不应展示"}],total:1,candidates:[{id:7,name:"新主管"}]}),reassign:vi.fn()} as unknown as OfficeService;
-  render(<OrganizationPage service={createService()} organizationId={1} cache={createCache()} office={office}/>);
+it("reassigns only from exception metadata", async () => {
+  const office = {
+    exceptions: vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          version: 3,
+          number: "HX-1",
+          step_id: 4,
+          step_order: 2,
+          reviewer_name: "原主管",
+          reason: "不应展示",
+          candidates: [{ id: 7, name: "新主管" }],
+        },
+      ],
+      total: 1,
+    }),
+    reassign: vi.fn(),
+  } as unknown as OfficeService;
+  render(
+    <OrganizationPage
+      service={createService()}
+      organizationId={1}
+      cache={createCache()}
+      office={office}
+    />,
+  );
   await screen.findByText(/HX-1/);
   expect(screen.queryByText("不应展示")).toBeNull();
-  const person=userEvent.setup();
-  await person.selectOptions(screen.getByLabelText("新负责人"),"7");
-  await person.type(screen.getByLabelText("改派原因"),"人员调岗");
+  const person = userEvent.setup();
+  await person.selectOptions(screen.getByLabelText("新负责人"), "7");
+  await person.type(screen.getByLabelText("改派原因"), "人员调岗");
   await person.click(screen.getByText("确认改派"));
   expect(office.reassign).toHaveBeenCalledOnce();
 });
@@ -79,9 +103,7 @@ function createStructure(revision = 4) {
   };
 }
 
-function createService(
-  overrides: Partial<OrganizationService> = {},
-): OrganizationService {
+function createService(overrides: Partial<OrganizationService> = {}): OrganizationService {
   return {
     createPosition: vi.fn(),
     createUnit: vi.fn(),
@@ -92,6 +114,8 @@ function createService(
     updatePlacementsBatch: vi.fn(),
     updatePosition: vi.fn(),
     updateUnit: vi.fn(),
+    updateMember: vi.fn(),
+    listRoles: vi.fn(async () => [{ name: "user", permissions: ["org:read"] }]),
     ...overrides,
   } as OrganizationService;
 }
@@ -101,14 +125,18 @@ describe("OrganizationPage", () => {
     const cache = createCache();
     const service = createService();
 
-    render(<OrganizationPage cache={cache} organizationId={7} service={service} />);
+    render(<OrganizationPage cache={cache} organizationId={7} service={service} canManage />);
 
     expect(screen.getByText("正在加载组织架构")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "组织架构" })).toBeInTheDocument();
     expect(await screen.findByText("结构版本 4")).toBeInTheDocument();
-    expect(screen.getByText("产品部")).toBeInTheDocument();
-    expect(screen.getByText("产品经理")).toBeInTheDocument();
-    expect(screen.getByText("Keyou430")).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("组织单元")).getByText("产品部", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("组织职位")).getByText("产品经理", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Keyou430", { selector: "strong" })).toBeInTheDocument();
     expect(cache.get).toHaveBeenCalledWith(7, ["organization", "structure"]);
     expect(cache.set).toHaveBeenCalledWith(
       7,
@@ -127,15 +155,34 @@ describe("OrganizationPage", () => {
     expect(screen.getByRole("button", { name: "刷新组织架构" })).toBeDisabled();
   });
 
+  it("creates a department with the visible parent and current revision", async () => {
+    const service = createService();
+    const user = userEvent.setup();
+    render(
+      <OrganizationPage cache={createCache()} organizationId={7} service={service} canManage />,
+    );
+    await user.type(await screen.findByLabelText("部门名称"), "研发部");
+    await user.type(screen.getByLabelText("部门编码"), "rd");
+    await user.click(screen.getByRole("button", { name: "新建部门" }));
+    expect(service.createUnit).toHaveBeenCalledWith({
+      name: "研发部",
+      code: "rd",
+      parent_id: 1,
+      expected_revision: 4,
+    });
+  });
+
   it("deletes a position with the expected revision and invalidates only the current organization", async () => {
     const cache = createCache();
     const service = createService();
     const user = userEvent.setup();
 
-    render(<OrganizationPage cache={cache} organizationId={7} service={service} />);
+    render(<OrganizationPage cache={cache} organizationId={7} service={service} canManage />);
 
     const positions = await screen.findByLabelText("组织职位");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(within(positions).getByRole("button", { name: "删除 产品经理 职位" }));
+    confirm.mockRestore();
 
     await waitFor(() =>
       expect(service.deletePosition).toHaveBeenCalledWith(8, {
@@ -143,6 +190,43 @@ describe("OrganizationPage", () => {
       }),
     );
     expect(cache.invalidateOrganization).toHaveBeenCalledWith(7);
+  });
+
+  it("defaults to read-only and hides position deletion without org admin permission", async () => {
+    render(<OrganizationPage cache={createCache()} organizationId={7} service={createService()} />);
+    const positions = await screen.findByLabelText("组织职位");
+    expect(within(positions).queryByRole("button", { name: "删除 产品经理 职位" })).toBeNull();
+  });
+
+  it("uses the refreshed structure revision after each consecutive placement save", async () => {
+    let revision = 4;
+    const service = createService({
+      getStructure: vi.fn(async () => createStructure(revision)),
+      updatePlacement: vi.fn(async () => {
+        revision += 1;
+        return createStructure(revision);
+      }),
+    });
+    const user = userEvent.setup();
+    render(
+      <OrganizationPage cache={createCache()} organizationId={7} service={service} canManage />,
+    );
+    const members = await screen.findByLabelText("组织成员");
+    const save = within(members).getByRole("button", { name: "保存归属" });
+    await user.click(save);
+    await screen.findByText("结构版本 5");
+    await user.click(within(members).getByRole("button", { name: "保存归属" }));
+    await screen.findByText("结构版本 6");
+    expect(service.updatePlacement).toHaveBeenNthCalledWith(
+      1,
+      11,
+      expect.objectContaining({ expected_revision: 4 }),
+    );
+    expect(service.updatePlacement).toHaveBeenNthCalledWith(
+      2,
+      11,
+      expect.objectContaining({ expected_revision: 5 }),
+    );
   });
 
   it("keeps the current structure visible on revision conflict", async () => {
@@ -154,12 +238,18 @@ describe("OrganizationPage", () => {
     });
     const user = userEvent.setup();
 
-    render(<OrganizationPage cache={createCache()} organizationId={7} service={service} />);
+    render(
+      <OrganizationPage cache={createCache()} organizationId={7} service={service} canManage />,
+    );
 
     const positions = await screen.findByLabelText("组织职位");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(within(positions).getByRole("button", { name: "删除 产品经理 职位" }));
+    confirm.mockRestore();
 
     expect(await screen.findByText("组织架构版本已变化，请刷新后再试")).toBeInTheDocument();
-    expect(screen.getByText("产品经理")).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("组织职位")).getByText("产品经理", { selector: "strong" }),
+    ).toBeInTheDocument();
   });
 });

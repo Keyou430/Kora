@@ -4,7 +4,11 @@ import { appendQuery } from "./serviceUtils";
 
 export type List<T> = { items: T[]; total: number };
 export type Leave = { leave_type: string; start_date: string; end_date: string; reason: string };
-export type OfficeRequest = Leave & {
+export type Fields = Record<string, string | number>;
+export type OfficeRequest = Partial<Leave> & {
+  kind: string;
+  reason: string;
+  fields: Fields;
   id: number;
   number: string;
   version: number;
@@ -15,6 +19,7 @@ export type OfficeRequest = Leave & {
   allowed_actions: string[];
   created_at: string;
   submitted_at: string | null;
+  completed_at: string | null;
   steps: {
     id: number;
     step_order: number;
@@ -34,6 +39,7 @@ export type InboxRow = {
 };
 export type Inbox = List<InboxRow> & { next_cursor: string | null; counts: Record<string, number> };
 export type Message = {
+  actionable?: boolean;
   id: number;
   summary: string;
   created_at: string;
@@ -41,6 +47,7 @@ export type Message = {
   request_id: number;
 };
 export type Blocked = {
+  candidates: { id: number; name: string }[];
   id: number;
   number: string;
   version: number;
@@ -48,6 +55,16 @@ export type Blocked = {
   step_order: number;
   reviewer_name: string;
 };
+
+export type Insights = {
+  scope:"organization"|"mine";total:number;statuses:Record<string,number>;
+  kinds:Record<string,number>;departments:{name:string;total:number}[];delivery:Record<string,number>;
+};
+type Items<T>={items:T[]};
+export type Asset={id:number;name:string;available:boolean;can_return:boolean;request_id?:number};
+export type Budget={category:string;budget_cents:number;reserved_cents:number;spent_cents:number;available_cents:number};
+type Clock={id:number;date:string;clock_time:string;action:string;source:string};
+type Ticket=Pick<OfficeRequest,"id"|"fields"|"allowed_actions"|"status">;
 
 export function createOfficeService(client: ApiClient) {
   const get = <T>(path: string) => client.request<T>("/office" + path);
@@ -75,6 +92,17 @@ export function createOfficeService(client: ApiClient) {
   }
   return {
     organizations: () => client.request<OrganizationMembershipListResponse>("/auth/organizations"),
+    readAll:()=>write("/messages/read-all",{}),
+    search:(q:string)=>get<Items<OfficeRequest>>(appendQuery("/search",{q})),
+    insights:()=>get<Insights>("/insights"),
+    createBusiness:(kind:string,reason:string,fields:Fields,previous_id?:number)=>write<OfficeRequest>("/requests",{kind,reason,fields,previous_id}),
+    editBusiness:(row:OfficeRequest,reason:string,fields:Fields)=>write<OfficeRequest>("/requests/"+row.id,{version:row.version,reason,fields},"PATCH"),
+    assets:()=>get<Items<Asset>>("/business/assets"),
+    ledger:()=>get<Items<Budget>>("/business/ledger"),
+    attendance:()=>get<Items<Clock>>("/business/attendance/mine"),
+    tickets:()=>get<Items<Ticket>>("/business/repair/requests"),
+    assignees:()=>get<Items<{membership_id:number;name:string}>>("/business/repair/assignees"),
+    business:(path:string,data:Record<string,unknown>)=>write("/business/"+path,data),
     requests: (scope: string, offset: number) =>
       get<List<OfficeRequest>>(appendQuery("/requests", { scope, offset })),
     detail: (id: number) => get<OfficeRequest>("/requests/" + id),
@@ -92,7 +120,7 @@ export function createOfficeService(client: ApiClient) {
         comment,
       }),
     exceptions: (offset: number) =>
-      get<List<Blocked> & { candidates: { id: number; name: string }[] }>(
+      get<List<Blocked>>(
         "/requests?scope=exceptions&offset=" + offset,
       ),
     reassign: (row: Blocked, reviewer_id: number, reason: string) =>

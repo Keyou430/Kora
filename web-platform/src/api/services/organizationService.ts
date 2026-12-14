@@ -15,6 +15,8 @@ export type OrganizationPlacementUpdate = Record<string, unknown> &
 export type OrganizationPlacementBatch = Record<string, unknown> &
   RevisionRequest;
 export type OrganizationStructureResponse = Record<string, unknown>;
+export type OrganizationMemberUpdate = RevisionRequest & { is_active?: boolean; role?: "admin" | "manager" | "user" };
+export type OrganizationRole = { name: string; permissions: string[] };
 
 export type OrganizationService = {
   createPosition(
@@ -44,6 +46,8 @@ export type OrganizationService = {
     unitId: number,
     request: OrganizationUnitUpdate,
   ): Promise<OrganizationStructureResponse>;
+  updateMember(membershipId: number, request: OrganizationMemberUpdate): Promise<OrganizationStructureResponse>;
+  listRoles(): Promise<OrganizationRole[]>;
 };
 
 export function createOrganizationService(
@@ -117,6 +121,12 @@ export function createOrganizationService(
           body: request,
         },
       );
+    },
+    updateMember(membershipId, request) {
+      return client.request<OrganizationStructureResponse>(`/organization/members/${membershipId}`, { method: "PATCH", body: request });
+    },
+    listRoles() {
+      return client.request<OrganizationRole[]>("/organization/roles");
     },
   };
 }

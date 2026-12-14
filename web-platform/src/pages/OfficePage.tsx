@@ -2,21 +2,23 @@ import { useCallback, useState } from "react";
 import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
+import { BusinessForm, TemplateList } from "./BusinessPage";
+import { isBusiness, labels, displayField, titleOf } from "./businessTypes";
 
-type Props = { service: OfficeService; requestId?: number };
+type Props = { service: OfficeService; requestId?: number; draftKey?:string };
 const categories: Record<string, string> = {
   annual: "年假",
   personal: "事假",
   sick: "病假",
   compensatory: "调休",
 };
-function Form({ service, original }: { service: OfficeService; original?: OfficeRequest }) {
+function Form({ service, original, initialReason }: { service: OfficeService; original?: OfficeRequest; initialReason?:string }) {
   const [draft, save] = useState(original?.status === "draft" ? original : undefined);
   const [form, set] = useState<Leave>({
     leave_type: original?.leave_type ?? "annual",
     start_date: original?.start_date ?? "",
     end_date: original?.end_date ?? "",
-    reason: original?.reason ?? "",
+    reason: original?.reason ?? initialReason ?? "",
   });
   const [stale, setStale] = useState(false);
   const cmd = useCommand();
@@ -42,7 +44,8 @@ function Form({ service, original }: { service: OfficeService; original?: Office
         persist(true);
       }}
     >
-      <h2>请假申请</h2>
+      <div className="hx-title"><h2>请假申请</h2><a href="/office">返回办事大厅</a></div>
+      {initialReason&&<p>来自智能助手的草稿，请核对事由和日期后再提交。</p>}
       <label>
         假期类型
         <select
@@ -113,7 +116,9 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
     [again, resubmit] = useState(false);
   const cmd = useCommand();
   if (!r) return <Feedback error={error} reload={reload} />;
-  if (r.status === "draft" || again) return <Form service={service} original={r} />;
+  if (r.status === "draft" || again) return isBusiness(r.kind)
+    ? <BusinessForm service={service} original={r} kind={r.kind}/>
+    : <Form service={service} original={r} />;
   const can = r.allowed_actions.includes("approve");
   function decide(action: string) {
     if (!r) return;
@@ -126,16 +131,17 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   return (
     <section className="hx-card hx-form">
       <div className="hx-title">
-        <h2>{r.applicant_name}的请假申请</h2>
+        <h2>{r.applicant_name}的{titleOf(r.kind)}</h2>
         <span className="hx-tag">{states[r.status]}</span>
       </div>
       <small>
         {r.number}　{dateLabel(r.submitted_at ?? r.created_at)}
       </small>
       {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
-      <b>
-        {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
-      </b>
+      {isBusiness(r.kind)? <div className="hx-fields">
+        {Object.entries(r.fields??{}).filter(([key])=>labels[key]).map(([key,value])=><div key={key}><small>{labels[key]}</small><b>{displayField(key,value)}</b></div>)}
+        {["repair","asset","expense","attendance"].includes(r.kind)&&<a href={"/services?tab="+r.kind}>查看业务台账 ›</a>}
+      </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
       <h3>审批记录</h3>
       {r.steps.map((s) => (
@@ -177,7 +183,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   );
 }
 function History({ service }: { service: OfficeService }) {
-  const [scope, select] = useState("mine"),
+  const [scope, select] = useState(new URLSearchParams(location.search).get("scope")==="handled"?"handled":"mine"),
     [offset, page] = useState(0);
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.requests(scope, offset), [service, scope, offset]),
@@ -186,10 +192,9 @@ function History({ service }: { service: OfficeService }) {
     <section className="hx-card">
       <div className="hx-title">
         <h2>办事大厅</h2>
-        <a className="hx-primary" href="/office?new=leave">
-          ＋ 发起请假
-        </a>
+        <a href="/services">业务台账 ›</a>
       </div>
+      <TemplateList/>
       <div className="hx-actions">
         {["mine", "handled"].map((s, i) => (
           <button
@@ -212,7 +217,7 @@ function History({ service }: { service: OfficeService }) {
           {value.items.map((r) => (
             <div key={r.id} className="hx-row">
               <a href={"/office?requestId=" + r.id}>
-                {r.applicant_name} · {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
+                {r.applicant_name} · {isBusiness(r.kind)?titleOf(r.kind):categories[r.leave_type??""]+"　"+r.start_date+" 至 "+r.end_date}
               </a>
               <small>{r.number}</small>
               <span className="hx-tag">{states[r.status]}</span>
@@ -224,9 +229,12 @@ function History({ service }: { service: OfficeService }) {
     </section>
   );
 }
-export function OfficePage({ service, requestId }: Props) {
+export function OfficePage({ service, requestId, draftKey }: Props) {
   if (requestId) return <Detail key={requestId} service={service} requestId={requestId} />;
-  if (new URLSearchParams(window.location.search).get("new") === "leave")
-    return <Form service={service} />;
+  const query=new URLSearchParams(window.location.search);
+  const kind=query.get("new")??"";
+  if(isBusiness(kind))return <BusinessForm kind={kind} service={service}/>;
+  if (kind === "leave")
+    return <Form service={service} initialReason={draftKey&&query.get("draft")==="ai"?sessionStorage.getItem(draftKey)?.slice(0,500):undefined} />;
   return <History service={service} />;
 }

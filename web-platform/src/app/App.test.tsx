@@ -181,6 +181,12 @@ describe("React app shell", () => {
       "office",
       "inbox",
       "messages",
+      "services",
+      "projects",
+      "calendar",
+      "library",
+      "assistant",
+      "insights",
     ]);
     expect(appRoutes.every((route) => route.statuses.includes("error"))).toBe(
       true,

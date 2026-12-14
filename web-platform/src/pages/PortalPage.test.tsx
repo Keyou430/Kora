@@ -9,7 +9,7 @@ import type { OfficeService } from "../api/services/officeService";
 it("drops responses from the previous company and never merges legacy todos", async ()=>{
   let finish!: (value:unknown)=>void;
   const inbox=vi.fn().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValue({items:[],total:0});
-  const office={inbox} as unknown as OfficeService;
+  const office={inbox,requests:vi.fn().mockResolvedValue({items:[]})} as unknown as OfficeService;
   const props={service:createService(),cache:createCache(),office};
   const {rerender}=render(<PortalPage {...props} organizationId={7}/>);
   await waitFor(()=>expect(inbox).toHaveBeenCalledTimes(1));

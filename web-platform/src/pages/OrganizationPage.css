@@ -1,0 +1,98 @@
+.organization-page .organization-placement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.organization-page .organization-admin-tools form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.organization-page .organization-admin-tools label,
+.organization-page .organization-placement label,
+.organization-page .organization-filters label,
+.organization-page .organization-enrollment label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.organization-page .organization-filters,
+.organization-page .organization-enrollment form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.organization-page .organization-filters input,
+.organization-page .organization-filters select,
+.organization-page .organization-enrollment input,
+.organization-page .organization-enrollment select,
+.organization-page .organization-placement select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.organization-page .organization-placement {
+  width: 100%;
+}
+
+.hx .organization-page,
+.hx .organization-page section,
+.hx .organization-page ul,
+.hx .organization-page li,
+.hx .organization-page label {
+  min-width: 0;
+}
+.hx .organization-page,
+.hx .organization-page ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hx .organization-page li {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px 18px;
+}
+.hx .organization-page li span {
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.hx .organization-page .organization-placement {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin: 0;
+}
+.hx .organization-admin-tools label {
+  flex: 1 1 140px;
+}
+.hx .organization-page section[aria-label="角色权限说明"] span {
+  flex: 1 1 80%;
+}
+@media (max-width: 640px) {
+  .organization-page .organization-filters,
+  .organization-page .organization-enrollment form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organization-page .organization-admin-tools form {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organization-page section[aria-label="组织成员"] li,
+  .organization-page section[aria-label="组织职位"] li,
+  .organization-page section[aria-label="组织单元"] li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+}

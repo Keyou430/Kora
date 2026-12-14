@@ -10,7 +10,9 @@ export function MessagesPage({ service }: { service: OfficeService }) {
   const cmd = useCommand();
   return (
     <section className="hx-card">
-      <h2>消息中心 · {value?.unread ?? 0} 条未读</h2>
+      <div className="hx-title"><h2>消息中心 · {value?.unread ?? 0} 条未读</h2>
+      {!!value?.unread && <button disabled={cmd.pending} onClick={()=>cmd.run(async()=>{await service.readAll();page(0);reload()})}>全部已读</button>}
+      </div>
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {!value ? (
         <Feedback error={error} reload={reload} />
@@ -19,9 +21,11 @@ export function MessagesPage({ service }: { service: OfficeService }) {
           {!value.items.length && <p>暂无消息</p>}
           {value.items.map((m) => (
             <div key={m.id} className="hx-row">
-              <a href={"/office?requestId=" + m.request_id}>
-                {m.summary} · #{m.request_id}
-              </a>
+              {m.actionable === false ? <span>{m.summary}</span> : (
+                <a href={"/office?requestId=" + m.request_id}>
+                  {m.summary} · #{m.request_id}
+                </a>
+              )}
               <small>{dateLabel(m.created_at)}</small>
               {m.read_at ? (
                 <span>已读</span>

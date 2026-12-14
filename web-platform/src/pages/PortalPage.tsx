@@ -15,6 +15,7 @@ import {
 import type { OfficeService } from "../api/services/officeService";
 import { InboxPage } from "./InboxPage";
 import { Skyline } from "./OfficeArt";
+import { Progress } from "./OfficeOverview";
 import { useOfficeQuery } from "./officeHooks";
 import { Feedback } from "./officeUi";
 
@@ -132,10 +133,22 @@ function PilotHome({office,service}:{office:OfficeService;service:EnterpriseServ
       <a className="hx-primary" href="/office?new=leave">＋ 发起请假</a>
     </div>
     <div className="hx-columns">
-      <InboxPage service={office} compact/>
+      <div className="hx-stack">
+        <InboxPage service={office} compact/>
+        <Progress service={office}/>
+      </div>
+      <div className="hx-stack">
+      <section className="hx-card"><h2>常用服务</h2>
+        <div className="hx-quick">
+          <a href="/services">考勤打卡</a><a href="/office?new=expense">费用报销</a>
+          <a href="/office?new=certificate">人事证明</a><a href="/office?new=repair">设备报修</a>
+          <a href="/office?new=asset">资产借用</a><a href="/office">全部申请 ›</a>
+        </div>
+      </section>
       <section className="hx-card"><h2>企业公告</h2>
         {value?(value.announcements.length?value.announcements.map((a,i)=><p key={i}>{a}</p>):<p>暂无公告</p>):<Feedback error={error} reload={reload}/>}
       </section>
+      </div>
     </div>
   </>;
 }

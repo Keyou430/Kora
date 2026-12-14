@@ -179,14 +179,17 @@ describe("PipelinePage", () => {
     render(<PipelinePage cache={createCache()} organizationId={7} service={service} />);
     const runButton = await screen.findByRole("button", { name: "运行任务" });
 
+    // 等待异步加载选中任务后再切换虚拟时钟，否则会点击禁用的按钮。
+    await waitFor(() => expect(runButton).toBeEnabled());
     vi.useFakeTimers();
-    await act(async () => {
-      fireEvent.click(runButton);
-      await vi.runAllTimersAsync();
-    });
-    // Restore real timers before DOM queries: testing-library polling itself
-    // relies on timers.
-    vi.useRealTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(runButton);
+        await vi.advanceTimersByTimeAsync(21_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     const notice = screen.getByTestId("pipeline-run-notice");
     expect(notice.textContent).toContain("执行中");
