@@ -3,6 +3,10 @@
 import asyncio
 import os
 import mimetypes
+import json
+import subprocess
+from time import perf_counter
+from office_baseline import snapshot
 from pathlib import Path
 from urllib.parse import urlsplit
 import httpx
@@ -41,6 +45,8 @@ async def run():
     ):
         team = await build_team(SessionLocal, client)
 
+        samples = []
+
         async def serve(route):
             req = route.request
             url = urlsplit(req.url)
@@ -48,6 +54,7 @@ async def run():
                 errors.append("外部连接 " + url.netloc)
                 return await route.abort()
             if url.path.startswith("/api/"):
+                started = perf_counter()
                 res = await client.request(
                     req.method,
                     req.url,
@@ -57,6 +64,14 @@ async def run():
                         if k in ("content-type", "authorization", "idempotency-key")
                     },
                     content=req.post_data_buffer,
+                )
+                samples.append(
+                    [
+                        req.method,
+                        url.path,
+                        res.status_code,
+                        round((perf_counter() - started) * 1000, 1),
+                    ]
                 )
                 if res.status_code >= 400:
                     print(req.method, url.path, res.status_code, flush=True)
@@ -369,6 +384,21 @@ async def run():
             assert await p.get_by_label("申请事由").input_value() == "主管缺失"
             print("草稿恢复成功", await p.get_by_role("button", name="保存草稿").is_enabled())
             assert not errors, errors
+            stats = await snapshot(SessionLocal)
+            assert stats["counts"] == {"approved": 8, "rejected": 1, "draft": 1}
+            assert stats["budget"] == [500000, 0, 36157] and len(stats["kinds"]) == 8
+            stats.update(
+                width=width,
+                requests_ms=samples,
+                commit=subprocess.check_output(
+                    ["git", "rev-parse", "--short", "HEAD"], cwd=dist.parents[1]
+                )
+                .decode()
+                .strip(),
+            )
+            (shots / "baseline.json").write_text(
+                json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf8"
+            )
             print("PASS flow")
         finally:
             for ctx in browser.contexts:
