@@ -1,6 +1,6 @@
 # 衡序统一办公 · 部门试点操作手册
 
-本册用于企业内部试点。先验证独立环境，再由运维与部门负责人共同决定是否开放。APS 基线为 `60b0347`，HR `23598ef` 只提供流程与字段参考。首版采用 APS 身份体系，支持整日请假，站内通知。半天假、跨系统登录、历史导入和外部推送不在本次发布范围。
+本册用于企业内部试点。先验证独立环境，再由运维与部门负责人共同决定是否开放。APS 基线为 `60b0347`，HR `23598ef` 只提供流程与字段参考。采用 APS 身份体系。现有八类申请共用审批和站内消息。[统一集成与验收](Kora-统一集成与验收.md) 说明新接口、业务边界和本地验证方法。半天假、跨系统登录和历史导入未纳入本轮。外部通知默认关闭，未执行实际发送。
 
 ## 1. 发布准备
 
@@ -13,7 +13,7 @@
 | APP_ENV、SINGLE_USER_MODE | 使用 container。Compose 的 api 已设 false，直接运行 Python 时也要显式关闭单用户模式 |
 | POSTGRES_DB、POSTGRES_USER、POSTGRES_PASSWORD | 独立数据库，使用可放入连接 URL 的随机口令。Compose 提供带 pgvector 的数据库 |
 | JWT_SECRET_KEY、ADMIN_PASSWORD、RAG_QUERY_AUDIT_HMAC_KEY | 分别生成随机值，替换模板所有默认值。已存在用户的密码通过账号管理维护 |
-| OFFICE_APPROVAL_LEVELS | 可不设，默认一级。在启动环境导出 `export OFFICE_APPROVAL_LEVELS='{"12":2}'` 表示组织 12 两级。按实际组织编号替换 |
+| OFFICE_APPROVAL_LEVELS | 组织管理中保存的层级优先，未保存时读取环境配置，缺省一级。在启动环境导出 `export OFFICE_APPROVAL_LEVELS='{"12":2}'` 表示组织 12 两级。按实际组织编号替换 |
 | RAG_EMBEDDING_ENABLED、FEATURE_EXTERNAL_GUESTS | 此次 container 试点均为 false，无需启用 Hermes。上游 staging 和 production 配置另有强制要求 |
 
 ```sh
@@ -27,7 +27,7 @@ docker compose exec api python -m alembic current
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
-预期多人配置输出 false，审批层数与批准表一致，唯一 head 和 current 均为 `20261213_0026`，就绪响应 HTTP 200。自定义端口时同步修改地址。失败就停止开放。员工使用 `/portal`，根路径保留旧门户。公司、成员、角色、部门、岗位及直属主管使用 APS 组织管理维护。切换公司的依据是有效成员身份。一级审批配置员工的直属主管，二级还需配置该主管的主管。审批人员必须在同组织、有效、内部且具备 `office:review`。普通用户和经理具有申请与审批权限，能否操作还取决于当前步骤。管理员通过组织管理中的异常队列改派。
+预期多人配置输出 false，审批层数需逐公司在组织管理页面核对，命令仅显示环境默认值，唯一 head 和 current 均为 `20261214_0029`，就绪响应 HTTP 200。自定义端口时同步修改地址。失败就停止开放。员工使用 `/portal`，根路径保留旧门户。维护成员、角色、部门、岗位、直属主管和审批层级请进入 `/organization`。审批层级仅作用于之后提交的申请。切换公司的依据是有效成员身份。一级审批配置员工的直属主管，二级还需配置该主管的主管。审批人员必须在同组织、有效、内部且具备 `office:review`。普通用户和经理具有申请与审批权限，能否操作还取决于当前步骤。管理员通过组织管理中的异常队列改派。
 
 ## 2. 上线前验证
 
