@@ -6,6 +6,9 @@ from app.auth.dependencies import OrganizationContext
 from app.schemas.office import DecisionInput, RequestView
 from app.services.office_commands import begin, notify
 from app.services.office_requests import allowed, check_version, complete, load
+from app.models.office_business import BusinessDetail, OfficeBudget, AssetAssignment
+from app.models.office_business import OfficeAttendance
+from sqlalchemy import select
 
 
 async def decide(
@@ -34,16 +37,66 @@ async def decide(
         following = waiting[0]
         following.status = "active"
         following.activated_at = now
-        notify(db, row, following.reviewer_id, "请假申请待审批")
+        notify(db, row, following.reviewer_id, "新申请待审批")
     else:
         for s in waiting:
             s.status = "skipped"
         row.status = active.status
         row.completed_at = now
+        detail = await db.scalar(
+            select(BusinessDetail).where(
+                BusinessDetail.organization_id == ctx.organization_id,
+                BusinessDetail.request_id == row.id,
+            )
+        )
+        if detail and row.kind == "expense":
+            budget = await db.scalar(
+                select(OfficeBudget)
+                .where(
+                    OfficeBudget.organization_id == ctx.organization_id,
+                    OfficeBudget.category == detail.fields.get("category"),
+                )
+                .with_for_update()
+            )
+            amount = detail.fields.get("amount_cents", 0)
+            if not budget or budget.reserved_cents < amount:
+                raise HTTPException(409, "预算预占不符，请先核对台账")
+            budget.reserved_cents -= amount
+            if row.status == "approved":
+                budget.spent_cents += amount
+        if detail and row.kind == "attendance" and row.status == "approved":
+            from datetime import date as calendar_date
+
+            fields = detail.fields
+            try:
+                work_date = calendar_date.fromisoformat(fields["date"]).isoformat()
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(422, "补签日期格式无效")
+            db.add(
+                OfficeAttendance(
+                    organization_id=ctx.organization_id,
+                    membership_id=row.applicant_id,
+                    work_date=work_date,
+                    action=fields["action"],
+                    clock_time=fields["clock_time"],
+                    source="supplement",
+                )
+            )
+        if row.kind == "asset" and row.status == "rejected":
+            assignment = await db.scalar(
+                select(AssetAssignment)
+                .where(
+                    AssetAssignment.organization_id == ctx.organization_id,
+                    AssetAssignment.request_id == row.id,
+                )
+                .with_for_update()
+            )
+            if assignment:
+                assignment.returned_at = now
         notify(
             db,
             row,
             row.applicant_id,
-            "请假申请已通过" if row.status == "approved" else "请假申请已驳回",
+            "申请已通过" if row.status == "approved" else "申请已驳回",
         )
     return RequestView.model_validate(await complete(db, ctx, row, cmd))

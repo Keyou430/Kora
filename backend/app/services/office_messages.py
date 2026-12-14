@@ -29,7 +29,8 @@ async def messages(db, ctx, offset, limit):
             dict(
                 id=m.id,
                 request_id=m.request_id,
-                summary=m.summary,
+                summary="审批已改派" if m.superseded_at else m.summary,
+                actionable=m.superseded_at is None,
                 created_at=m.created_at,
                 read_at=m.read_at,
             )

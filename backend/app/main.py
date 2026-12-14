@@ -24,6 +24,9 @@ from app.routers import (
     experience,
     memory,
     office,
+    office_business,
+    office_operations,
+    office_settings,
     organization,
     pipeline,
     portal,
@@ -115,6 +118,9 @@ async def http_exception_handler(_request: Request, exc: StarletteHTTPException)
     elif exc.status_code == 422 and exc.detail == "content_type_not_allowed":
         code = "content_type_not_allowed"
         message = "Uploaded content type is not allowed"
+    elif exc.status_code == 409 and (exc.headers or {}).get("X-Office-Conflict") == "configuration":
+        code = "approval_configuration"
+        message = str(exc.detail)
     else:
         code = f"http_{exc.status_code}"
         message = str(exc.detail)
@@ -200,6 +206,9 @@ for route in (
     skills.router,
     memory.router,
     office.router,
+    office_business.router,
+    office_operations.router,
+    office_settings.router,
     projects.router,
     reminders.router,
     pipeline.router,

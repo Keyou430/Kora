@@ -71,7 +71,7 @@ def test_migrations_upgrade_a_fresh_sqlite_database_to_head(
             )
         }
 
-    assert version == ("20261213_0026",)
+    assert version == ("20261214_0029",)
     assert {
         "office_requests", "office_approval_steps", "office_messages",
         "office_leave_details", "office_commands",

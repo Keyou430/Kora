@@ -33,8 +33,6 @@ mcp_servers:
       - -m
       - hermes_mcp.lark_cli_full
     env:
-      PYTHONPATH: D:\Replica1.0\hermes\MCP\src
-      HERMES_HOME: D:\Replica1.0\hermes
       LARKSUITE_CLI_NO_UPDATE_NOTIFIER: "1"
       LARKSUITE_CLI_NO_SKILLS_NOTIFIER: "1"
     enabled: true

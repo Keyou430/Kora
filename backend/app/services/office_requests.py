@@ -6,7 +6,6 @@ from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, has_permission
-from app.config import get_settings
 from app.models import (
     ApprovalStep,
     LeaveDetail,
@@ -17,8 +16,11 @@ from app.models import (
     RolePermission,
     Permission,
 )
-from app.schemas.office import RequestView
+from app.schemas.office import RequestView, BusinessInput
+from pydantic import ValidationError
+from app.services.office_settings import approval_levels
 from app.services.office_commands import begin, finish, notify
+from app.models.office_business import BusinessDetail, OfficeBudget, OfficeAsset, AssetAssignment
 
 
 def reviewers(org):
@@ -41,7 +43,7 @@ def reviewers(org):
 
 async def resolve_chain(db: AsyncSession, ctx: OrganizationContext, levels: int) -> list[int]:
     if levels not in (1, 2):
-        raise HTTPException(409, "审批层级无效")
+        raise HTTPException(409, "审批层级无效", headers={"X-Office-Conflict": "configuration"})
     ids = [ctx.membership.id]
     for _ in range(levels):
         manager = await db.scalar(
@@ -56,7 +58,11 @@ async def resolve_chain(db: AsyncSession, ctx: OrganizationContext, levels: int)
                 reviewers(ctx.organization_id).where(OrganizationMembership.id == manager)
             )
         ):
-            raise HTTPException(409, "主管缺失、无效或存在循环，请联系组织管理员")
+            raise HTTPException(
+                409,
+                "主管缺失、无效或存在循环，请联系组织管理员",
+                headers={"X-Office-Conflict": "configuration"},
+            )
         ids.append(manager)
     return ids[1:]
 
@@ -113,6 +119,14 @@ async def views(db, ctx, rows):
             )
         )
     }
+    business_details = {
+        d.request_id: d
+        for d in await db.scalars(
+            select(BusinessDetail).where(
+                BusinessDetail.organization_id == org, BusinessDetail.request_id.in_(ids)
+            )
+        )
+    }
     people = {r.applicant_id for r in rows} | {
         s.reviewer_id for steps in grouped.values() for s in steps
     }
@@ -134,7 +148,8 @@ async def views(db, ctx, rows):
         actions = allowed(ctx, row, steps)
         if not actions:
             raise HTTPException(404, "找不到申请")
-        detail = details[row.id]
+        detail = details.get(row.id)
+        business = business_details.get(row.id)
         # 当前步骤由唯一 active 行推导，不维护第二份可能过期的处理人指针。
         result.append(
             RequestView.model_validate(
@@ -142,10 +157,11 @@ async def views(db, ctx, rows):
                     **{c.name: getattr(row, c.name) for c in row.__table__.columns},
                     "applicant_name": names[row.applicant_id],
                     "allowed_actions": actions,
-                    "start_date": detail.start_date,
-                    "end_date": detail.end_date,
-                    "leave_type": detail.leave_type,
-                    "reason": detail.reason,
+                    "start_date": detail.start_date if detail else None,
+                    "end_date": detail.end_date if detail else None,
+                    "leave_type": detail.leave_type if detail else None,
+                    "reason": detail.reason if detail else (business.reason if business else ""),
+                    "fields": business.fields if business else {},
                     "steps": [
                         {
                             **{c.name: getattr(s, c.name) for c in s.__table__.columns},
@@ -180,15 +196,30 @@ async def draft(db, ctx, data, key, request_id=None):
         detail = await db.scalar(
             select(LeaveDetail).filter_by(organization_id=org, request_id=row.id)
         )
-        for field, value in data.model_dump(exclude={"version"}, exclude_none=True).items():
-            setattr(detail, field, value)
-        if detail.end_date < detail.start_date:
-            raise HTTPException(422, "结束日期不能早于开始日期")
+        business = await db.scalar(
+            select(BusinessDetail).filter_by(organization_id=org, request_id=row.id)
+        )
+        if business:
+            try:
+                validated = BusinessInput.model_validate({
+                    "kind":row.kind,"reason":business.reason,"fields":business.fields,
+                    **data.model_dump(exclude={"version"}, exclude_none=True)
+                })
+            except ValidationError:
+                raise HTTPException(422, "请核对申请字段与模板") from None
+            business.reason, business.fields = validated.reason, validated.fields
+        elif detail:
+            if hasattr(data, "fields"):
+                raise HTTPException(422,"请假模板不接受其他业务字段")
+            for field, value in data.model_dump(exclude={"version"}, exclude_none=True).items():
+                setattr(detail, field, value)
+            if detail.end_date < detail.start_date:
+                raise HTTPException(422, "结束日期不能早于开始日期")
         row.version += 1
     else:
         if data.previous_id is not None:
             old, _ = await load(db, ctx, data.previous_id)
-            if old.applicant_id != ctx.membership.id or old.status != "rejected":
+            if old.applicant_id != ctx.membership.id or old.status != "rejected" or old.kind != data.kind:
                 raise HTTPException(404, "找不到可重提申请")
         row = OfficeRequest(
             organization_id=org,
@@ -198,13 +229,21 @@ async def draft(db, ctx, data, key, request_id=None):
         )
         db.add(row)
         await db.flush()
-        db.add(
-            LeaveDetail(
-                organization_id=org,
-                request_id=row.id,
-                **data.model_dump(exclude={"kind", "previous_id"}),
+        if getattr(data, "kind", "leave") == "leave":
+            db.add(
+                LeaveDetail(
+                    organization_id=org,
+                    request_id=row.id,
+                    **data.model_dump(exclude={"kind", "previous_id"}),
+                )
             )
-        )
+        else:
+            db.add(
+                BusinessDetail(
+                    organization_id=org, request_id=row.id, reason=data.reason, fields=data.fields
+                )
+            )
+            row.kind = data.kind
     return await complete(db, ctx, row, cmd)
 
 
@@ -220,11 +259,60 @@ async def submit(db, ctx, request_id, data, key):
         raise HTTPException(409, "请勿重复提交")
     if not await db.scalar(
         select(LeaveDetail.reason).filter_by(organization_id=ctx.organization_id, request_id=row.id)
+    ) and not await db.scalar(
+        select(BusinessDetail.reason).filter_by(
+            organization_id=ctx.organization_id, request_id=row.id
+        )
     ):
         raise HTTPException(422, "请填写申请事由")
-    chain = await resolve_chain(
-        db, ctx, get_settings().office_approval_levels.get(ctx.organization_id, 1)
+
+    chain = await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id))
+    business = await db.scalar(
+        select(BusinessDetail).filter_by(organization_id=ctx.organization_id, request_id=row.id)
     )
+    if row.kind == "expense" and business:
+        fields = business.fields
+        amount = fields.get("amount_cents")
+        category = fields.get("category")
+        if (
+            not isinstance(amount, int)
+            or isinstance(amount, bool)
+            or amount <= 0
+            or amount > 2_147_483_647
+        ):
+            raise HTTPException(422, "费用金额须为 1 至 2147483647 分的整数")
+        budget = await db.scalar(
+            select(OfficeBudget)
+            .where(
+                OfficeBudget.organization_id == ctx.organization_id,
+                OfficeBudget.category == category,
+            )
+            .with_for_update()
+        )
+        if (
+            budget is None
+            or budget.budget_cents - budget.reserved_cents - budget.spent_cents < amount
+        ):
+            raise HTTPException(409, "预算不足")
+        budget.reserved_cents += amount
+    if row.kind == "asset" and business:
+        asset_id = business.fields.get("asset_id")
+        asset = await db.scalar(
+            select(OfficeAsset)
+            .where(OfficeAsset.organization_id == ctx.organization_id, OfficeAsset.id == asset_id)
+            .with_for_update()
+        )
+        if asset is None:
+            raise HTTPException(422, "资产不存在")
+        occupied = await db.scalar(
+            select(AssetAssignment.id).where(
+                AssetAssignment.organization_id == ctx.organization_id,
+                AssetAssignment.asset_id == asset_id,
+                AssetAssignment.returned_at.is_(None),
+            )
+        )
+        if occupied:
+            raise HTTPException(409, "资产已被占用")
     row.unit_id = await db.scalar(
         select(OrganizationPlacement.unit_id).filter_by(
             organization_id=ctx.organization_id, membership_id=ctx.membership.id
@@ -244,5 +332,14 @@ async def submit(db, ctx, request_id, data, key):
                 activated_at=None if i else row.submitted_at,
             )
         )
-    notify(db, row, chain[0], "请假申请待审批")
+    if row.kind == "asset" and business:
+        db.add(
+            AssetAssignment(
+                organization_id=ctx.organization_id,
+                asset_id=business.fields["asset_id"],
+                request_id=row.id,
+                membership_id=row.applicant_id,
+            )
+        )
+    notify(db, row, chain[0], "新申请待审批")
     return await complete(db, ctx, row, cmd)

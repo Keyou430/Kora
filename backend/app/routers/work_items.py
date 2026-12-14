@@ -73,10 +73,20 @@ async def visible_work_item(
 async def create_work_item(
     payload: WorkItemCreate, db: DbSession, context: WorkItemWriteContext
 ) -> WorkItem:
+    item, _ = await stage_work_item(payload, db, context)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+async def stage_work_item(
+    payload: WorkItemCreate, db: AsyncSession, context: OrganizationContext
+) -> tuple[WorkItem, OrganizationMembership]:
+    """仅写入当前事务，让项目分派和任务创建一起提交或回滚。"""
     assignee_id = payload.assignee_membership_id or context.membership.id
     if assignee_id != context.membership.id and not can_manage_all(context):
         raise HTTPException(status_code=403, detail="Only administrators can assign other members")
-    await scoped_membership(db, context.organization_id, assignee_id)
+    assignee = await scoped_membership(db, context.organization_id, assignee_id)
     archive_after = (
         calculate_archive_after(payload.due_at, payload.archive_timezone)
         if payload.task_scope == "day"
@@ -113,9 +123,7 @@ async def create_work_item(
             "priority": item.priority,
         },
     )
-    await db.commit()
-    await db.refresh(item)
-    return item
+    return item, assignee
 
 
 @router.get("", response_model=WorkItemListResponse)

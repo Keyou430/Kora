@@ -65,3 +65,9 @@ class ResourceLinkResponse(BaseModel):
 
 class ResourceLinkListResponse(BaseModel):
     items: list[ResourceLinkResponse]
+
+
+class ProjectProgressResponse(BaseModel):
+    project_id: int
+    total_tasks: int
+    completed_tasks: int

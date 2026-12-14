@@ -9,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.models import OfficeCommand, OfficeMessage
 from app.services.audit import record_audit
+from app.services.office_delivery import enqueue
 
 
 async def begin(db, ctx, action, target, data, key):
@@ -39,7 +40,7 @@ async def finish(db, ctx, cmd, result, details=None):
         db,
         ctx.membership,
         action="office." + cmd.action,
-        resource_type="office_request" if cmd.action != "read" else "office_message",
+        resource_type={"read": "office_message","read_all":"organization_membership"}.get(cmd.action,"office_request"),
         resource_id=str(result["id"]),
         details=details or {"version": result.get("version")},
     )
@@ -48,12 +49,14 @@ async def finish(db, ctx, cmd, result, details=None):
 
 
 def notify(db, row, recipient, summary):
+    event_key = f"{row.id}/{row.version}/{recipient}"
+    enqueue(db, row.organization_id, recipient, row.id, event_key)
     db.add(
         OfficeMessage(
             organization_id=row.organization_id,
             request_id=row.id,
             recipient_id=recipient,
-            event_key=f"{row.id}/{row.version}/{recipient}",
+            event_key=event_key,
             summary=summary,
         )
     )

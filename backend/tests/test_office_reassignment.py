@@ -26,6 +26,7 @@ async def test_inactive_second_reviewer(team, monkeypatch):
     result = await team.api(4, "/requests?scope=exceptions")
     assert len(result["items"]) == 1 and FORM["reason"] not in str(result)
     assert result["items"][0]["reviewer_id"] == team.ids[2]
+    assert {p["id"] for p in result["items"][0]["candidates"]} == {team.ids[3], team.ids[4]}
 
 
 async def test_reassignment_preserves_history(team, monkeypatch):
@@ -48,6 +49,10 @@ async def test_reassignment_preserves_history(team, monkeypatch):
         )
         await db.commit()
     await team.api(2, path, expect=404)
+    history = await team.api(2, "/messages")
+    assert history["unread"] == 0 and history["items"][0]["actionable"] is False
+    assert "已改派" in history["items"][0]["summary"]
+    assert (await team.api(3, "/messages"))["unread"] == 1
     new = await team.api(3, path)
     assert new["steps"][0] == r["steps"][0] and new["steps"][1]["status"] == "active"
     assert not (await team.api(4, "/requests?scope=exceptions"))["items"]

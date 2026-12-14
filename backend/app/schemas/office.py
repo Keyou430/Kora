@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+import re
 from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -32,6 +33,65 @@ class LeaveInput(Input):
         if self.end_date < self.start_date:
             raise ValueError("结束日期不能早于开始日期")
         return self
+
+
+class BusinessInput(Input):
+    kind: Literal["certificate", "attendance", "general", "seal", "repair", "asset", "expense"]
+    reason: str = Field(min_length=1, max_length=500)
+    fields: dict = Field(default_factory=dict)
+    previous_id: int | None = None
+
+    @model_validator(mode="after")
+    def validate_template(self):
+        f = self.fields
+        # 只接受对应模板的业务输入。工单状态、办理人和评价均由后续动作写入。
+        keys = {
+            "certificate": {"document"}, "general": {"category"}, "seal": {"document", "purpose"},
+            "repair": {"description"}, "attendance": {"action", "clock_time", "date"},
+            "expense": {"category", "amount_cents", "purpose"}, "asset": {"asset_id"}
+        }[self.kind]
+        if f.keys() - keys or keys - {"purpose"} - f.keys():
+            raise ValueError("申请字段与模板不符")
+        for key, value in f.items():
+            if key in ("asset_id", "amount_cents"):
+                if type(value) is not int or not 1 <= value <= 2147483647:
+                    raise ValueError("金额或资产编号无效")
+            elif not isinstance(value, str) or not value.strip() or len(value) > (80 if key=="category" else 500):
+                raise ValueError("请填写有效的业务字段")
+            else:
+                f[key] = value.strip()
+        if self.kind=="attendance":
+            f["date"] = date.fromisoformat(f["date"]).isoformat()
+        if self.kind == "expense":
+            amount = f.get("amount_cents")
+            if (
+                not isinstance(amount, int)
+                or isinstance(amount, bool)
+                or amount < 1
+                or amount > 2_147_483_647
+                or not f.get("category")
+            ):
+                raise ValueError("费用需提供有效科目和 1 至 2147483647 分整数金额")
+        elif self.kind == "asset" and not isinstance(f.get("asset_id"), int):
+            raise ValueError("请选择有效资产")
+        elif self.kind == "repair" and not f.get("description"):
+            raise ValueError("请填写报修内容")
+        elif self.kind == "attendance":
+            if (
+                f.get("action") not in ("in", "out")
+                or not f.get("date")
+                or not isinstance(f.get("clock_time"), str)
+                or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", f["clock_time"])
+            ):
+                raise ValueError("补签需提供日期、上班/下班类型和 HH:MM 时间")
+        elif self.kind in ("certificate", "seal") and not f.get("document"):
+            raise ValueError("请填写办理事项")
+        return self
+
+
+class BusinessEditInput(Version):
+    reason: str | None = Field(default=None, max_length=500)
+    fields: dict | None = None
 
 
 class EditInput(Version):
@@ -84,8 +144,9 @@ class RequestView(BaseModel):
     submitted_at: OfficeTime | None
     completed_at: OfficeTime | None
     kind: str
-    leave_type: str
-    start_date: date
-    end_date: date
+    leave_type: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
     reason: str
+    fields: dict = Field(default_factory=dict)
     steps: list[StepView]

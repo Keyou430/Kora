@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext
-from app.models import ApprovalStep, OfficeRequest, OrganizationMembership, User
+from app.models import ApprovalStep, OfficeMessage, OfficeRequest, OrganizationMembership, User
 from app.schemas.office import ReassignInput
 from app.services.office_requests import reviewers, check_version, load
 from app.services.office_commands import begin, finish, notify
@@ -52,7 +52,20 @@ async def exceptions(db, ctx, offset, limit):
         if rows
         else []
     )
-    return dict(items=rows, total=total, candidates=candidates)
+    # 候选范围因单而异。只回传筛选结果，不回传申请人和审批链。
+    excluded = {row.id: set() for row in rows}
+    if rows:
+        chain = await db.execute(
+            select(r.id, r.applicant_id, s.reviewer_id)
+            .join(s, (r.id == s.request_id) & (s.organization_id == org))
+            .where(r.organization_id == org, r.id.in_(excluded.keys()))
+        )
+        for request_id, applicant, reviewer in chain:
+            excluded[request_id].update((applicant, reviewer))
+    return dict(items=[
+        {**row, "candidates": [p for p in candidates if p.id not in excluded[row.id]]}
+        for row in rows
+    ], total=total)
 
 
 async def reassign(
@@ -81,7 +94,20 @@ async def reassign(
     step.reviewer_id = new
     step.activated_at = datetime.now(UTC)
     row.version += 1
-    notify(db, row, new, "请假申请已改派给你")
+    # 调整负责人和撤下原消息在同一事务，失败时一起回滚。
+    await db.execute(
+        update(OfficeMessage)
+        .where(
+            OfficeMessage.organization_id == ctx.organization_id,
+            OfficeMessage.request_id == request_id,
+            OfficeMessage.recipient_id == old,
+            OfficeMessage.superseded_at.is_(None),
+        )
+        .values(superseded_at=step.activated_at, read_at=func.coalesce(
+            OfficeMessage.read_at, step.activated_at
+        ))
+    )
+    notify(db, row, new, "申请已改派给你")
     return await finish(
         db,
         ctx,

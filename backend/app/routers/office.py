@@ -6,7 +6,14 @@ from app.auth.dependencies import OrganizationContext, require_permission, has_p
 from app.database import get_db
 from app.models import OfficeRequest, ApprovalStep
 from app.routers.portal import require_internal_member
-from app.schemas.office import LeaveInput, EditInput, Version, RequestView
+from app.schemas.office import (
+    LeaveInput,
+    EditInput,
+    BusinessInput,
+    BusinessEditInput,
+    Version,
+    RequestView,
+)
 from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
 from app.schemas.office import DecisionInput, ReassignInput
@@ -24,12 +31,12 @@ Key = Annotated[
 
 
 @router.post("/requests", status_code=201, response_model=RequestView)
-async def create(data: LeaveInput, db: DB, ctx: Apply, key: Key):
+async def create(data: LeaveInput | BusinessInput, db: DB, ctx: Apply, key: Key):
     return await requests.draft(db, ctx, data, key)
 
 
 @router.patch("/requests/{request_id}", response_model=RequestView)
-async def edit(request_id: int, data: EditInput, db: DB, ctx: Apply, key: Key):
+async def edit(request_id: int, data: EditInput | BusinessEditInput, db: DB, ctx: Apply, key: Key):
     return await requests.draft(db, ctx, data, key, request_id)
 
 

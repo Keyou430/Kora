@@ -3,7 +3,9 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import String, cast, delete, select
+from app.routers.work_items import stage_work_item, visible_work_item
+from app.schemas.work_items import WorkItemCreate, WorkItemResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -13,11 +15,12 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.database import get_db
-from app.models import OrganizationMembership, Project, ProjectMember, ProjectResourceLink
+from app.models import OrganizationMembership, Project, ProjectMember, ProjectResourceLink, WorkItem
 from app.schemas.projects import (
     ProjectCreate,
     ProjectListResponse,
     ProjectResponse,
+    ProjectProgressResponse,
     ProjectUpdate,
     ResourceLinkCreate,
     ResourceLinkListResponse,
@@ -262,6 +265,35 @@ async def update_roster(
     return RosterResponse(roster_revision=project.roster_revision, member_ids=member_ids)
 
 
+@router.post("/{project_id}/tasks", response_model=WorkItemResponse, status_code=201,
+             dependencies=[Depends(require_permission("work_items:write"))])
+async def assign_project_task(
+    project_id: int,
+    payload: WorkItemCreate,
+    db: DbSession,
+    user: CurrentUser,
+    context: ProjectWriteContext,
+) -> WorkItem:
+    # 串行化同一项目的成员变更，防止分派失败后留下无主任务或额外可见权限。
+    project = await visible_project(db, project_id, organization_id=context.organization_id,
+                                    user_id=user.id, for_update=True)
+    if not roster_managed_by(project, user.id, has_manage=has_permission(context.membership, "projects:manage")):
+        raise HTTPException(status_code=404, detail="Project not found")
+    item, member = await stage_work_item(payload, db, context)
+    if member.user_id != project.owner_user_id and not await db.scalar(
+        select(ProjectMember.user_id).where(ProjectMember.project_id == project_id,
+                                            ProjectMember.user_id == member.user_id)
+    ):
+        db.add(ProjectMember(organization_id=context.organization_id, project_id=project_id,
+                             user_id=member.user_id, role="member"))
+        project.roster_revision += 1
+    db.add(ProjectResourceLink(organization_id=context.organization_id, project_id=project_id,
+                               resource_type="work_item", ref_id=str(item.id), ord=0))
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
 @router.post(
     "/{project_id}/resources",
     response_model=ResourceLinkResponse,
@@ -288,6 +320,13 @@ async def link_resource(
         has_manage=has_permission(context.membership, "projects:manage"),
     ):
         raise HTTPException(status_code=404, detail="Project not found")
+    if payload.resource_type == "work_item":
+        ref = payload.ref_id
+        if (not has_permission(context.membership, "work_items:read")
+                or not ref.isascii() or not ref.isdecimal() or ref.startswith("0")
+                or len(ref) > 10 or int(ref) > 2147483647):
+            raise HTTPException(status_code=404, detail="Work item not found")
+        await visible_work_item(db, context, int(ref))
     existing = await db.scalar(
         select(ProjectResourceLink).where(
             ProjectResourceLink.project_id == project_id,
@@ -343,3 +382,37 @@ async def list_resources(
         ).all()
     )
     return ResourceLinkListResponse(items=items)
+
+
+@router.get(
+    "/{project_id}/progress",
+    response_model=ProjectProgressResponse,
+    summary="Get aggregate progress for linked project work items",
+)
+async def get_project_progress(
+    project_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    context: ProjectReadContext,
+) -> ProjectProgressResponse:
+    await visible_project(
+        db,
+        project_id,
+        organization_id=context.organization_id,
+        user_id=user.id,
+    )
+    # 以文本形式关联，历史异常引用不会被强制转换成整数。
+    work_items = (await db.scalars(
+        select(WorkItem).join(ProjectResourceLink,
+            ProjectResourceLink.ref_id == cast(WorkItem.id, String)).where(
+            WorkItem.organization_id == context.organization_id,
+            ProjectResourceLink.project_id == project_id,
+            ProjectResourceLink.organization_id == context.organization_id,
+            ProjectResourceLink.resource_type == "work_item",
+        )
+    )).all()
+    return ProjectProgressResponse(
+        project_id=project_id,
+        total_tasks=len(work_items),
+        completed_tasks=sum(item.status == "completed" for item in work_items),
+    )

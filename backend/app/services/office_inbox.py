@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, func, literal, select, union_all, or_, and_
+from sqlalchemy import String, cast, func, literal, select, union_all, or_, and_, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, has_permission
@@ -45,7 +45,11 @@ def sources(ctx):
                 literal("approval").label("kind"),
                 a.id.label("sid"),
                 a.request_id.label("target"),
-                (func.coalesce(User.display_name, User.username) + "的请假申请").label("title"),
+                (func.coalesce(User.display_name, User.username) + "的" + case({
+                    "leave": "请假申请", "expense": "费用报销", "certificate": "人事证明",
+                    "attendance": "考勤补签", "general": "通用申请", "seal": "用印申请",
+                    "repair": "报修工单", "asset": "资产借用",
+                }, value=r.kind, else_="申请")).label("title"),
                 cast(a.activated_at, String).label("at"),
             )
             .select_from(a)
