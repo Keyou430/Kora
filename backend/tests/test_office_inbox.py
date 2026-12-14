@@ -69,6 +69,39 @@ async def test_counts_match_pages(team):
     assert empty["total"] == 8 and empty["items"] == [] and empty["next_cursor"] is None
     assert (await team.api(1, "/inbox?source=reminder"))["total"] == 7
     await team.api(1, "/inbox?cursor=bad", expect=422)
+    for sid, status in ((4294967294, 200), (4294967295, 422), (0, 422)):
+        cursor = quote(f'["0001-01-01","approval",{sid}]', safe="")
+        await team.api(1, "/inbox?cursor=" + cursor, expect=status)
+
+
+async def test_manager_inbox_checks_assignment_in_page_query(team, monkeypatch):
+    from sqlalchemy import update
+    from app.models import OrganizationPlacement
+    from app.services import office_inbox
+    from test_office_joint_review import start
+    from test_office_flow_rules import node
+
+    row = await start(team, [node()])
+
+    async def no_full_scan(*args):
+        raise AssertionError("直属主管节点不应加载全量失效任务编号")
+
+    monkeypatch.setattr(office_inbox, "disqualified", no_full_scan)
+    result = await team.api(1, "/inbox?limit=1")
+    assert result["total"] == 1
+    assert result["items"][0]["href"].endswith(f"requestId={row['id']}")
+    async with team.db() as db:
+        await db.execute(
+            update(OrganizationPlacement)
+            .where(
+                OrganizationPlacement.organization_id == team.org,
+                OrganizationPlacement.membership_id == team.ids[0],
+            )
+            .values(manager_membership_id=team.ids[3])
+        )
+        await db.commit()
+    assert (await team.api(1, "/inbox"))["total"] == 0
+    assert (await team.api(3, "/inbox"))["total"] == 0
 
 
 async def test_mark_read_does_not_approve(team):

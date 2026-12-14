@@ -9,6 +9,9 @@ from sqlalchemy import BigInteger, String, cast, func, literal, select, union_al
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.office_flow import FlowRun, FlowTask
+from app.models import OrganizationPlacement
+from app.schemas.office_flow import FlowNode
+from app.services.office_flow import eligible_for
 from app.services.flow_actions import ACTIVE, OFFICE, office_ids, disqualified
 from app.auth.dependencies import OrganizationContext, has_permission
 from app.models import ApprovalStep, OfficeRequest, WorkItem, Reminder, User, OrganizationMembership
@@ -38,7 +41,49 @@ class InboxPage(BaseModel):
     next_cursor: str | None
 
 
-def sources(ctx, denied):
+async def task_visibility(db, org, mid):
+    # 相同路径上的大量主管待办，只取一次节点定义。超过一种时沿用通用资格判定。
+    t, r = FlowTask, FlowRun
+    snapshot = cast(r.nodes, String)
+    routes = (
+        await db.execute(
+            select(r.kind, t.position, snapshot)
+            .join(r, r.id == t.run_id)
+            .where(
+                t.organization_id == org,
+                r.organization_id == org,
+                t.member_id == mid,
+                t.state.in_(ACTIVE),
+                r.status == "active",
+            )
+            .distinct()
+            .limit(2)
+        )
+    ).all()
+    if not routes:
+        return False
+    if len(routes) == 1:
+        kind, position, raw = routes[0]
+        spec = json.loads(raw)[position]
+        if spec["source"] == "manager":
+            node = FlowNode.model_validate({k: v for k, v in spec.items() if k != "actors"})
+            p = OrganizationPlacement
+            reports = select(p.membership_id).where(
+                p.organization_id == org, p.manager_membership_id == mid, p.membership_id != mid
+            )
+            # 第二次查询再次限定快照、业务和位置。两次读取间到达的其他路径
+            # 不能套用主管规则，调岗关系及办理资格与计数、分页在同一语句核对。
+            return and_(
+                r.kind == kind,
+                t.position == position,
+                snapshot == raw,
+                r.applicant_id.in_(reports),
+                t.member_id.in_(eligible_for(org, node, kind).correlate(None)),
+            )
+    return t.id.not_in(await disqualified(db, org, mid))
+
+
+def sources(ctx, visibility):
     org, mid = ctx.organization_id, ctx.membership.id
     a, w, m = ApprovalStep, WorkItem, Reminder
     if has_permission(ctx.membership, "office:review"):
@@ -81,7 +126,7 @@ def sources(ctx, denied):
             f.organization_id == org,
             t.organization_id == org,
             t.member_id == mid,
-            t.id.not_in(denied),
+            visibility,
             t.state.in_(ACTIVE),
             f.status == "active",
             or_(
@@ -128,7 +173,7 @@ def sources(ctx, denied):
 
 async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQuery) -> InboxPage:
     counts = dict(approval=0, work_item=0, reminder=0)
-    parts = list(sources(ctx, await disqualified(db, ctx.organization_id, ctx.membership.id)))
+    parts = list(sources(ctx, await task_visibility(db, ctx.organization_id, ctx.membership.id)))
     if not parts:
         return InboxPage(items=[], total=0, counts=counts, next_cursor=None)
     index = union_all(*parts).subquery()
@@ -161,7 +206,8 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
             or_(
                 c.at < at,
                 and_(c.at == at, c.kind > source),
-                and_(c.at == at, c.kind == source, c.sid > sid),
+                # UNION 首列来自旧审批步骤，自动推断的 INTEGER 容不下模板任务的偏移编号。
+                and_(c.at == at, c.kind == source, c.sid > literal(sid, BigInteger)),
             )
         )
     page = stmt.order_by(c.at.desc(), c.kind, c.sid).limit(query.limit + 1).subquery()

@@ -1,0 +1,192 @@
+"""用固定的组织、模板及投票组合核对多人流程，独立于性能计时。"""
+
+import asyncio
+import os
+from urllib.parse import quote
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.database import Base, get_db
+from app.main import app
+from app.models import (
+    OrganizationMembership,
+    OrganizationPlacement,
+    OrganizationPosition,
+    OrganizationUnit,
+    User,
+)
+from app.models.office_flow import FlowRun, FlowTask
+from app.routers.auth import issue_token_pair
+from office_support import FORM, build_team
+from test_office_flow_rules import node, publish
+from test_office_joint_review import vote
+
+
+@pytest_asyncio.fixture
+async def scale_team(client):
+    url = os.environ.get("OFFICE_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("规模回归需要独立 PostgreSQL 测试库")
+    schema = "office_scale_" + uuid4().hex
+    engine = create_async_engine(
+        url, connect_args={"server_settings": {"search_path": schema + ",public"}}
+    )
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
+            await conn.execute(text("CREATE SCHEMA " + schema))
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
+        yield await build_team(async_sessionmaker(engine, expire_on_commit=False), client)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP SCHEMA IF EXISTS " + schema + " CASCADE"))
+        await engine.dispose()
+
+
+async def add_departments(team, count):
+    units = []
+    async with team.db() as db:
+        employee = await db.get(User, team.users[0])
+        for i in range(count):
+            code = f"dept{i}"
+            unit = OrganizationUnit(organization_id=team.org, code=code, name=f"分部{i}")
+            user = User(
+                username=code,
+                email=f"{code}@example.com",
+                role_id=employee.role_id,
+                password_hash=employee.password_hash,
+                default_organization_id=team.org,
+            )
+            db.add_all([unit, user])
+            await db.flush()
+            member = OrganizationMembership(
+                organization_id=team.org,
+                user_id=user.id,
+                role_id=user.role_id,
+                member_type="internal",
+            )
+            position = OrganizationPosition(organization_id=team.org, unit_id=unit.id, title="经办")
+            db.add_all([member, position])
+            await db.flush()
+            db.add(
+                OrganizationPlacement(
+                    organization_id=team.org,
+                    membership_id=member.id,
+                    unit_id=unit.id,
+                    position_id=position.id,
+                    manager_membership_id=team.ids[1],
+                )
+            )
+            token = await issue_token_pair(db, user.id, team.org)
+            actor = len(team.headers)
+            team.headers.append({"Authorization": "Bearer " + token.access_token})
+            units.append((unit.id, actor))
+    return units
+
+
+async def inbox_ids(team, actor):
+    ids = set()
+    cursor = ""
+    while True:
+        page = await team.api(actor, "/inbox?source=approval&limit=5" + cursor)
+        for item in page["items"]:
+            request_id = int(item["href"].split("requestId=")[1])
+            assert request_id not in ids
+            ids.add(request_id)
+        if not page["next_cursor"]:
+            assert page["total"] == len(ids)
+            return ids
+        cursor = "&cursor=" + quote(page["next_cursor"], safe="")
+
+
+async def test_multi_department_templates_and_joint_decisions(scale_team):
+    team = scale_team
+    departments = await add_departments(team, 12)
+    forms = [FORM, dict(kind="general", reason="会务", fields={"category": "会议"})]
+    votes = {"all": (1, 2, 3), "any": (2,), "quorum": (3, 1), "sequence": (1, 2, 3)}
+    modes = tuple(votes)
+    cases = []
+    for index, (unit, actor) in enumerate(departments):
+        for offset, form in enumerate(forms):
+            mode = modes[(index + offset) % len(modes)]
+            name = f"review-{index}-{form['kind']}"
+            group = node(name, team.ids[1:4], mode=mode)
+            if mode == "quorum":
+                group["quorum"] = 2
+            await publish(team, [node(), group], kind=form["kind"], unit_id=unit)
+            cases.append((actor, form, name, mode))
+
+    async def submit(case):
+        actor, form, name, mode = case
+        draft = await team.api(actor, "/requests", form, expect=201)
+        path = f"/requests/{draft['id']}"
+        preview = await team.api(actor, path + "/route")
+        assert preview["nodes"][-1]["name"] == name
+        row = await team.api(
+            actor, path + "/submit", dict(version=1, route_token=preview["route_token"])
+        )
+        assert row["workflow"]["nodes"][-1]["mode"] == mode
+        return row
+
+    rows = await asyncio.gather(*(submit(case) for case in cases))
+    ids = {row["id"] for row in rows}
+    assert len(ids) == 24 and await inbox_ids(team, 1) == ids
+    assert not await inbox_ids(team, 2)
+    await team.api(departments[-1][1], f"/requests/{rows[0]['id']}", expect=404)
+    # 同一个用户切换到另一公司后不得看到原公司的流程。
+    async with team.db() as db:
+        reviewer = await db.get(OrganizationMembership, team.ids[1])
+        db.add(
+            OrganizationMembership(
+                organization_id=team.other, user_id=reviewer.user_id, role_id=reviewer.role_id
+            )
+        )
+        other = await issue_token_pair(db, reviewer.user_id, team.other)
+    team.headers.append({"Authorization": "Bearer " + other.access_token})
+    assert not await inbox_ids(team, len(team.headers) - 1)
+    await team.api(len(team.headers) - 1, f"/requests/{rows[0]['id']}", expect=404)
+
+    # 替换首个部门模板；已提交的单据只能按原来的多人规则办结。
+    await publish(
+        team, [node("new", [team.ids[2]])], unit_id=departments[0][0], expected_revision=1
+    )
+    await asyncio.gather(*(vote(team, row, 1) for row in rows))
+    expected_parallel = {
+        row["id"] for row, case in zip(rows, cases, strict=True) if case[-1] != "sequence"
+    }
+    assert await inbox_ids(team, 2) == expected_parallel
+    assert await inbox_ids(team, 3) == expected_parallel
+
+    async def finish(row, case):
+        for actor in votes[case[-1]]:
+            result = await vote(team, row, actor)
+        assert result["status"] == "approved"
+        assert result["workflow"]["revision"] == 1
+        assert sum(t["state"] == "approved" for t in result["workflow"]["tasks"]) == 1 + len(
+            votes[case[-1]]
+        )
+
+    await asyncio.gather(*(finish(row, case) for row, case in zip(rows, cases, strict=True)))
+    for actor in (1, 2, 3):
+        assert not await inbox_ids(team, actor)
+    async with team.db() as db:
+        assert (
+            await db.scalar(
+                select(func.count()).select_from(FlowRun).where(FlowRun.status == "completed")
+            )
+            == 24
+        )
+        assert await db.scalar(select(func.count()).select_from(FlowTask)) == 96
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(FlowTask)
+                .where(FlowTask.state.in_(("pending", "claimed")))
+            )
+            == 0
+        )
