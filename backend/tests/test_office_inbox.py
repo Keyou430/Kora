@@ -104,6 +104,46 @@ async def test_manager_inbox_checks_assignment_in_page_query(team, monkeypatch):
     assert (await team.api(3, "/inbox"))["total"] == 0
 
 
+async def test_mixed_manager_and_named_reviewer_after_transfer(team, monkeypatch):
+    from sqlalchemy import update
+    from app.models import OrganizationPlacement
+    from app.services import office_inbox
+    from office_support import FORM
+
+    for form, node in (
+        (FORM, dict(name="主管", source="manager")),
+        (
+            dict(kind="general", reason="会务", fields={"category": "会议"}),
+            dict(name="指定", source="members", members=[team.ids[1]]),
+        ),
+    ):
+        await team.api(
+            4,
+            "/settings/flows/publish",
+            dict(kind=form["kind"], nodes=[dict(key="review", **node)], expected_revision=0),
+        )
+        draft = await team.api(0, "/requests", form, expect=201)
+        path = f"/requests/{draft['id']}"
+        route = await team.api(0, path + "/route")
+        await team.api(0, path + "/submit", dict(version=1, route_token=route["route_token"]))
+
+    async def no_full_scan(*args):
+        raise AssertionError("常见混合模板应在数据库内完成资格判断")
+
+    monkeypatch.setattr(office_inbox, "disqualified", no_full_scan)
+    assert (await team.api(1, "/inbox?limit=1"))["total"] == 2
+    async with team.db() as db:
+        await db.execute(
+            update(OrganizationPlacement)
+            .filter_by(organization_id=team.org, membership_id=team.ids[0])
+            .values(manager_membership_id=team.ids[3])
+        )
+        await db.commit()
+    page = await team.api(1, "/inbox")
+    assert page["total"] == 1 and page["items"][0]["title"] == "指定"
+    assert (await team.api(3, "/inbox"))["total"] == 0
+
+
 async def test_mark_read_does_not_approve(team):
     await team.submit()
     msg = (await team.api(1, "/messages"))["items"][0]

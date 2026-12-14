@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     expose_docs: bool = True
     database_url: str = "sqlite+aiosqlite:///./agent_platform.db"
     database_pool_size: int | None = Field(default=None, ge=1)
+    database_connection_budget: int | None = Field(default=None, ge=1)
+    web_concurrency: int = Field(default=1, ge=1)
     jwt_secret_key: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
@@ -111,6 +113,22 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
         return value
+
+    @model_validator(mode="after")
+    def validate_pool_budget(self) -> "Settings":
+        if self.database_connection_budget is not None:
+            if self.database_pool_size is not None:
+                raise ValueError("DATABASE_POOL_SIZE 和 DATABASE_CONNECTION_BUDGET 只能设置一个")
+            if self.database_connection_budget < self.web_concurrency:
+                raise ValueError("连接总预算不能小于 WEB_CONCURRENCY")
+        return self
+
+    @property
+    def worker_pool_size(self) -> int | None:
+        # 每个进程独立建池，余数留空，避免总连接数超过预算。
+        if self.database_connection_budget is not None:
+            return self.database_connection_budget // self.web_concurrency
+        return self.database_pool_size
 
     @model_validator(mode="before")
     @classmethod

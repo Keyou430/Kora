@@ -24,10 +24,22 @@ async def begin(db, ctx, action, target, data, key):
     )
     digest = hashlib.sha256(raw.encode()).hexdigest()
     # 并发的同键请求先等待首个事务完成，失败回滚则由后一个请求接手。
-    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-    await db.execute(
-        insert(OfficeCommand).values(**identity, payload_hash=digest).on_conflict_do_nothing()
-    )
+    if db.get_bind().dialect.name == "postgresql":
+        # 首次提交直接取回受当前会话跟踪的命令，只有冲突重放才需要再查询。
+        created = await db.scalar(
+            pg_insert(OfficeCommand)
+            .values(**identity, payload_hash=digest)
+            .on_conflict_do_nothing()
+            .returning(OfficeCommand)
+        )
+        if created is not None:
+            return created
+    else:
+        await db.execute(
+            sqlite_insert(OfficeCommand)
+            .values(**identity, payload_hash=digest)
+            .on_conflict_do_nothing()
+        )
     cmd = await db.scalar(select(OfficeCommand).filter_by(**identity))
     if cmd.payload_hash != digest:
         raise HTTPException(409, "同一请求键不能用于不同内容")

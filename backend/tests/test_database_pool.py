@@ -14,6 +14,19 @@ def test_postgres_pool_must_be_positive(monkeypatch):
             Settings(_env_file=None)
 
 
+def test_worker_budget(monkeypatch):
+    monkeypatch.delenv("DATABASE_POOL_SIZE", raising=False)
+    monkeypatch.setenv("DATABASE_CONNECTION_BUDGET", "30")
+    monkeypatch.setenv("WEB_CONCURRENCY", "4")
+    assert Settings(_env_file=None).worker_pool_size == 7
+    monkeypatch.setenv("WEB_CONCURRENCY", "31")
+    with pytest.raises(ValidationError, match="WEB_CONCURRENCY"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("DATABASE_POOL_SIZE", "10")
+    with pytest.raises(ValidationError, match="DATABASE_POOL_SIZE"):
+        Settings(_env_file=None)
+
+
 async def test_explicit_pool_size_only_affects_postgres(monkeypatch):
     monkeypatch.setenv("DATABASE_POOL_SIZE", "30")
     pg = create_database_engine(Settings(database_url="postgresql+asyncpg://localhost/test"))

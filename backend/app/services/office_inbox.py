@@ -42,7 +42,8 @@ class InboxPage(BaseModel):
 
 
 async def task_visibility(db, org, mid):
-    # 相同路径上的大量主管待办，只取一次节点定义。超过一种时沿用通用资格判定。
+    # 只展开少量常见路径，限制 SQL 复杂度。多取一条检测是否需要通用资格判定。
+    limit = 8
     t, r = FlowTask, FlowRun
     snapshot = cast(r.nodes, String)
     routes = (
@@ -57,29 +58,42 @@ async def task_visibility(db, org, mid):
                 r.status == "active",
             )
             .distinct()
-            .limit(2)
+            .limit(limit + 1)
         )
     ).all()
     if not routes:
         return False
-    if len(routes) == 1:
-        kind, position, raw = routes[0]
-        spec = json.loads(raw)[position]
-        if spec["source"] == "manager":
+    if len(routes) <= limit:
+        p = OrganizationPlacement
+        reports = select(p.membership_id).where(
+            p.organization_id == org, p.manager_membership_id == mid, p.membership_id != mid
+        )
+        rules = []
+        for kind, position, raw in routes:
+            spec = json.loads(raw)[position]
+            if spec["source"] not in ("manager", "members"):
+                break
             node = FlowNode.model_validate({k: v for k, v in spec.items() if k != "actors"})
-            p = OrganizationPlacement
-            reports = select(p.membership_id).where(
-                p.organization_id == org, p.manager_membership_id == mid, p.membership_id != mid
+            # 不同模板可指定同一人，调岗时只撤回依赖主管关系的任务。
+            if node.source == "manager":
+                relation = r.applicant_id.in_(reports)
+            elif mid not in node.members:
+                continue
+            else:
+                relation = r.applicant_id != mid if node.action == "approve" else True
+            # 分页与计数再次绑定原始快照，防止两次查询间新增的路径套用别的资格。
+            rules.append(
+                and_(
+                    r.kind == kind,
+                    t.position == position,
+                    snapshot == raw,
+                    relation,
+                    # 外层已限定当前成员，用常量做一次资格检查，避免按任务重复连接权限表。
+                    literal(mid).in_(eligible_for(org, node, kind).correlate(None)),
+                )
             )
-            # 第二次查询再次限定快照、业务和位置。两次读取间到达的其他路径
-            # 不能套用主管规则，调岗关系及办理资格与计数、分页在同一语句核对。
-            return and_(
-                r.kind == kind,
-                t.position == position,
-                snapshot == raw,
-                r.applicant_id.in_(reports),
-                t.member_id.in_(eligible_for(org, node, kind).correlate(None)),
-            )
+        else:
+            return or_(*rules) if rules else False
     return t.id.not_in(await disqualified(db, org, mid))
 
 

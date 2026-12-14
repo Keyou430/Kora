@@ -104,6 +104,18 @@ async def inbox_ids(team, actor):
         cursor = "&cursor=" + quote(page["next_cursor"], safe="")
 
 
+async def test_postgres_duplicate_draft_returns_original_and_checks_payload(scale_team):
+    team = scale_team
+
+    async def create():
+        return await team.api(0, "/requests", FORM, key="same-draft", expect=201)
+
+    first, replay = await asyncio.gather(create(), create())
+    assert first == replay
+    await team.api(0, "/requests", dict(FORM, reason="变更"), key="same-draft", expect=409)
+    assert len((await team.api(0, "/requests"))["items"]) == 1
+
+
 async def test_multi_department_templates_and_joint_decisions(scale_team):
     team = scale_team
     departments = await add_departments(team, 12)

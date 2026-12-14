@@ -19,9 +19,9 @@ class Base(DeclarativeBase):
 def create_database_engine(config: Settings) -> AsyncEngine:
     url = make_url(config.database_url)
     # 仅显式指定时给每个 PostgreSQL 进程固定连接上限，避免突发连接挤占其他进程。
-    if url.get_backend_name() == "postgresql" and config.database_pool_size is not None:
+    if url.get_backend_name() == "postgresql" and config.worker_pool_size is not None:
         return create_async_engine(
-            url, echo=config.debug, pool_size=config.database_pool_size, max_overflow=0
+            url, echo=config.debug, pool_size=config.worker_pool_size, max_overflow=0
         )
     return create_async_engine(url, echo=config.debug)
 
