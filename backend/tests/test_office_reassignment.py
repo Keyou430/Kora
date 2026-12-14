@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -56,3 +58,26 @@ async def test_reassignment_preserves_history(team, monkeypatch):
     new = await team.api(3, path)
     assert new["steps"][0] == r["steps"][0] and new["steps"][1]["status"] == "active"
     assert not (await team.api(4, "/requests?scope=exceptions"))["items"]
+
+
+async def test_reassigned_notice_never_reaches_reactivated_old_reviewer(team, monkeypatch):
+    from app.services.office_delivery import deliver_due
+
+    monkeypatch.setattr(
+        get_settings(),
+        "office_channels",
+        {team.org: {team.ids[2]: ["email"], team.ids[3]: ["email"]}},
+    )
+    r = await blocked(team, monkeypatch)
+    await team.api(
+        4,
+        f"/requests/{r['id']}/reassign",
+        dict(version=r["version"], step_id=r["current_step_id"], reviewer_id=team.ids[3], reason="调岗"),
+    )
+    async with team.db() as db:
+        (await db.get(OrganizationMembership, team.ids[2])).is_active = True
+        await db.commit()
+        send = AsyncMock()
+        assert await deliver_due(db, send) == 1
+        assert send.await_count == 1
+        assert send.await_args.args[2] == team.ids[3]

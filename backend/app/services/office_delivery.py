@@ -23,6 +23,10 @@ from app.models import (
 EVENT = "office.notice"
 
 
+class DeliveryRejected(ValueError):
+    """平台明确拒收或投递前校验失败，可安全重试。"""
+
+
 def channels(org, member):
     return set(get_settings().office_channels.get(org, {}).get(member, []))
 
@@ -114,7 +118,7 @@ async def send_notice(channel, org, member, address):
         return await asyncio.to_thread(_send_email, cfg, address, text)
     hook = cfg.office_webhooks.get(org, {}).get(member, {}).get(channel)
     if not hook:
-        raise ValueError("机器人未配置")
+        raise DeliveryRejected("机器人未配置")
     url = hook.get_secret_value()
     if channel == "feishu" and url.startswith("https://open.feishu.cn/open-apis/bot/v2/hook/"):
         data = {"msg_type": "text", "content": {"text": text}}
@@ -125,12 +129,14 @@ async def send_notice(channel, org, member, address):
         data = {"msgtype": "text", "text": {"content": text}}
         field = "errcode"
     else:
-        raise ValueError("无效的通道地址")
+        raise DeliveryRejected("无效的通道地址")
     async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
         res = await client.post(url, json=data)
+        if 400 <= res.status_code < 500:
+            raise DeliveryRejected("消息平台拒绝投递")
         res.raise_for_status()
         if res.json().get(field) != 0:
-            raise ValueError("消息平台拒绝投递")
+            raise DeliveryRejected("消息平台拒绝投递")
 
 
 async def recipient(db, job):
@@ -211,12 +217,64 @@ async def deliver_due(db, send=send_notice, limit=100):
                 await send(
                     job.payload["channel"], job.organization_id, job.payload["member"], target.email
                 )
-            except Exception:
+            except Exception as error:
                 # 外部异常可能包含 Webhook 密钥，禁止原样记录。
                 job.status = "failed" if job.attempts >= 5 else "pending"
-                job.next_attempt_at = now + timedelta(minutes=2**job.attempts)
+                job.next_attempt_at = (
+                    None if job.attempts >= 5 else now + timedelta(minutes=2**job.attempts)
+                )
+                # 只保留低敏状态类别，避免异常原文泄露地址、响应正文或密钥。
+                job.payload = {
+                    **job.payload,
+                    "last_outcome": "rejected" if isinstance(error, DeliveryRejected) else "unknown",
+                }
             else:
                 job.status = "sent"
                 count += 1
         await db.commit()
     return count
+
+
+async def preview_due(db, limit=None):
+    """只读汇总到期的办公通知，不返回收件人、单号或配置凭据。"""
+    now = datetime.now(UTC)
+    statement = (
+        select(NotificationOutbox)
+        .where(
+            NotificationOutbox.event_type == EVENT,
+            NotificationOutbox.status == "pending",
+            or_(
+                NotificationOutbox.next_attempt_at.is_(None),
+                NotificationOutbox.next_attempt_at <= now,
+            ),
+        )
+        .order_by(NotificationOutbox.id)
+    )
+    if limit is not None:
+        statement = statement.limit(limit)
+    jobs = (await db.scalars(statement)).all()
+    organizations = {}
+    for job in jobs:
+        data = job.payload
+        org_id = job.organization_id
+        channel = data.get("channel", "unknown")
+        summary = organizations.setdefault(org_id, {}).setdefault(
+            channel, {"eligible": 0, "skipped": {}}
+        )
+        if await recipient(db, job):
+            summary["eligible"] += 1
+        else:
+            skipped = summary["skipped"]
+            skipped["recipient_unavailable"] = skipped.get("recipient_unavailable", 0) + 1
+    return {
+        "organizations": [
+            {
+                "organization_id": org_id,
+                "channels": [
+                    {"channel": channel, **counts}
+                    for channel, counts in sorted(channel_counts.items())
+                ],
+            }
+            for org_id, channel_counts in sorted(organizations.items())
+        ]
+    }

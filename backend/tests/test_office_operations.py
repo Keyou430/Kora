@@ -2,10 +2,11 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import pytest
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.models import ApprovalStep, NotificationOutbox, OrganizationMembership
+from app.models import ApprovalStep, NotificationOutbox, OfficeMessage, OrganizationMembership
 from office_support import FORM
 
 
@@ -63,13 +64,78 @@ async def test_failed_delivery_retries_without_rolling_back(team, monkeypatch):
     monkeypatch.setattr(get_settings(), "office_channels", {team.org: {team.ids[1]: ["email"]}})
     await team.submit()
     async with team.db() as db:
-        assert await deliver_due(db, AsyncMock(side_effect=RuntimeError("provider failed"))) == 0
+        assert await deliver_due(db, AsyncMock(side_effect=TimeoutError("provider timeout"))) == 0
         job = await db.scalar(select(NotificationOutbox))
         assert job.status == "pending" and job.attempts == 1
+        assert job.payload["last_outcome"] == "unknown"
         job.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
         await db.commit()
         assert await deliver_due(db, AsyncMock()) == 1
     assert (await team.api(1, "/inbox"))["total"] == 1
+
+
+async def test_platform_rejection_is_recorded_without_provider_text(team, monkeypatch):
+    from app.services.office_delivery import DeliveryRejected, deliver_due
+
+    monkeypatch.setattr(get_settings(), "office_channels", {team.org: {team.ids[1]: ["email"]}})
+    await team.submit()
+    async with team.db() as db:
+        assert await deliver_due(db, AsyncMock(side_effect=DeliveryRejected("secret provider detail"))) == 0
+        job = await db.scalar(select(NotificationOutbox))
+        assert job.status == "pending" and job.payload["last_outcome"] == "rejected"
+        assert "secret provider detail" not in str(job.payload)
+
+
+async def test_read_notification_is_skipped_without_external_send(team, monkeypatch):
+    from app.services.office_delivery import deliver_due
+
+    monkeypatch.setattr(get_settings(), "office_channels", {team.org: {team.ids[1]: ["email"]}})
+    await team.submit()
+    send = AsyncMock()
+    async with team.db() as db:
+        message = await db.scalar(select(OfficeMessage))
+        message.read_at = datetime.now(UTC)
+        await db.commit()
+        assert await deliver_due(db, send) == 0
+        job = await db.scalar(select(NotificationOutbox))
+        assert job.status == "skipped" and job.attempts == 0
+    send.assert_not_awaited()
+
+
+async def test_revoked_channel_is_skipped_without_external_send(team, monkeypatch):
+    from app.services.office_delivery import deliver_due
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "office_channels", {team.org: {team.ids[1]: ["email"]}})
+    await team.submit()
+    monkeypatch.setattr(cfg, "office_channels", {})
+    send = AsyncMock()
+    async with team.db() as db:
+        assert await deliver_due(db, send) == 0
+        job = await db.scalar(select(NotificationOutbox))
+        assert job.status == "skipped" and job.attempts == 0
+    send.assert_not_awaited()
+
+
+async def test_delivery_backoff_caps_at_fifth_attempt(team, monkeypatch):
+    from app.services.office_delivery import deliver_due
+
+    monkeypatch.setattr(get_settings(), "office_channels", {team.org: {team.ids[1]: ["email"]}})
+    await team.submit()
+    async with team.db() as db:
+        for attempt, delay in enumerate((2, 4, 8, 16), start=1):
+            failed_at = datetime.now(UTC)
+            assert await deliver_due(db, AsyncMock(side_effect=RuntimeError("timeout"))) == 0
+            job = await db.scalar(select(NotificationOutbox))
+            assert job.attempts == attempt
+            next_attempt = job.next_attempt_at.replace(tzinfo=UTC)
+            assert timedelta(minutes=delay) - timedelta(seconds=2) <= next_attempt - failed_at <= timedelta(minutes=delay) + timedelta(seconds=2)
+            job.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+            await db.commit()
+        assert await deliver_due(db, AsyncMock(side_effect=RuntimeError("timeout"))) == 0
+        job = await db.scalar(select(NotificationOutbox))
+        assert job.status == "failed" and job.attempts == 5
+        assert job.next_attempt_at is None
 
 
 async def test_provider_formats(monkeypatch):
@@ -108,3 +174,13 @@ async def test_provider_formats(monkeypatch):
     monkeypatch.setattr(cfg, "smtp_host", "smtp.example.com")
     await send_notice("email", 2, 3, "example@example.com")
     assert smtp.return_value.__enter__.return_value.send_message.call_count == 1
+
+    from app.services.office_delivery import DeliveryRejected
+
+    post.return_value = httpx.Response(
+        200,
+        json={"code": 19001},
+        request=httpx.Request("POST", "https://local.invalid"),
+    )
+    with pytest.raises(DeliveryRejected):
+        await send_notice("feishu", 2, 3, "example@example.com")
