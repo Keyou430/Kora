@@ -2,13 +2,20 @@
 
 Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径保留上游入口。
 
-- [本轮实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
+- [公共流程接入与验收记录](docs/Kora-下一阶段验收记录.md) · [管理员配置与接入规则](docs/office-pilot-runbook.md#公共流程与本地复验) · [业务离线预演](docs/Kora-业务适配.md)
+- [前期实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
 - [桌面工作台](docs/预览/统一集成/联调-1440-主管首页.png) 与 [手机办事大厅](docs/预览/统一集成/联调-390-office.png)
 - [部署、验收及回退手册](docs/office-pilot-runbook.md) 供后续试点使用。本轮仅在本地隔离环境验证。外部模型和通知默认不启用。
 
 在独立试点环境准备 Docker Compose v2 和启用 pgvector 的 PostgreSQL。进入本仓库的 `deploy`，首次配置时复制 `.env.example` 为 `.env`，设置独立数据库、JWT、管理员和审计密钥，按手册核对备份与组织配置。确认 `SINGLE_USER_MODE=false` 后执行 `sh scripts/up.sh`。服务启动会升级数据库并同步默认角色。浏览器默认访问 [本地工作台](http://127.0.0.1:8080/portal)。
 
-回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。当前数据库版本为 `20261214_0029`。
+回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。当前数据库版本为 `20261214_0032`。
+
+## 管理员固定流程
+
+组织管理员在 `/organization` 选择业务和适用部门，编辑节点，选取试算人，核对路径后发布。八类申请、项目交接和报告复核使用同一流程引擎。员工通过 `/inbox` 办理分给自己的任务。已提交的单据保留原版本。回退通过复制历史版本并重新发布完成。
+
+本地开发使用 Python 3.12、Node.js、PostgreSQL 和 pgvector。先在独立虚拟环境安装 `backend/requirements-dev.txt`，按[手册](docs/office-pilot-runbook.md#公共流程与本地复验)配置独立测试库和临时密钥。在 `backend` 运行 `python -m alembic upgrade head` 和 `python -m pytest -q -ra`，在 `web-platform` 运行 `npm ci`、`npm test`、`npx vitest run`、`npm run lint` 和 `npm run build`。浏览器演练使用构建文件与进程内 API，无需启动 Web 服务。
 
 ## 项目导航
 

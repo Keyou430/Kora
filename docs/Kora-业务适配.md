@@ -9,7 +9,7 @@
 3. 执行 `office_clock_import.preview_clock_batch` 输出匹配、重复、冲突和未知员工清单。重复键为组织、设备和来源事件编号；保留设备原始时间并附业务时区换算值。人工补签冲突需人工处理，不覆盖。
 4. 执行 `office_ledger_export.preview_vouchers` 生成整数分的拟记账凭证与差额，确认审批状态和预算余额未变化；导出不会付款或记账。
 5. 对历史记录准备 JSON 输入，使用 `python scripts/reconcile_office_history.py input.json --output preview.json --database rehearsal.sqlite --backup rehearsal-backup.sqlite --restore rehearsal-restored.sqlite` 新建独立 SQLite 演练库。脚本拒绝覆盖现存目标，在库中保存来源快照、身份映射、只读归档、保留记录和异常清单，第二次演练后比较新增数，并通过 SQLite backup API 恢复并核对表快照。
-6. 将预演报告与备份一并保存在隔离目录，核对来源总数等于归档、留源和异常之和。复跑样本见 `backend/tests/fixtures/office_history_synthetic.json`；本轮验证报告写入 `.build/next/notify/office-history-verified/rehearsal.json`。
+6. 将预演报告与备份一并保存在隔离目录，核对来源总数等于归档、留源和异常之和。复跑样本见 `backend/tests/fixtures/office_history_synthetic.json`；本轮结果见[历史数据对账报告](验收/2026-12-14/history.json)。
 
 输入 JSON 结构为 `records` 与 `membership_map`；映射项为 `[organization_id, source_membership_id, current_membership_id]`。已终审的通过和驳回单只读归档，在途单保留来源系统；缺失映射、重复来源编号、附件缺失或摘要变化均进入异常清单。附件仅按组织、申请编号、版本及 SHA-256 摘要引用，不以文件名代替文件内容。
 
