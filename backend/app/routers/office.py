@@ -43,13 +43,13 @@ async def edit(request_id: int, data: EditInput | BusinessEditInput, db: DB, ctx
 
 @router.get("/requests/{request_id}", response_model=RequestView)
 async def detail(request_id: int, db: DB, ctx: Apply):
-    row, _ = await requests.load(db, ctx, request_id)
+    row = await requests.load_row(db, ctx, request_id)
     return (await requests.views(db, ctx, [row]))[0]
 
 
 @router.get("/requests/{request_id}/route")
 async def route_preview(request_id: int, db: DB, ctx: Apply):
-    row, _ = await requests.load(db, ctx, request_id)
+    row = await requests.load_row(db, ctx, request_id)
     if row.applicant_id != ctx.membership.id or row.status != "draft":
         raise HTTPException(404, "找不到草稿")
     route = await requests.route_for(db, row)

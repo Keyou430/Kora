@@ -89,11 +89,16 @@ def allowed(ctx, row, steps, tasks=None):
     return []
 
 
-async def load(db, ctx, request_id, *, lock=False):
+async def load_row(db, ctx, request_id, *, lock=False):
     stmt = select(OfficeRequest).filter_by(organization_id=ctx.organization_id, id=request_id)
     row = await db.scalar(stmt.with_for_update() if lock else stmt)
     if not row:
         raise HTTPException(404, "找不到申请")
+    return row
+
+
+async def load(db, ctx, request_id, *, lock=False):
+    row = await load_row(db, ctx, request_id, lock=lock)
     steps = list(
         await db.scalars(
             select(ApprovalStep)
@@ -109,47 +114,50 @@ def check_version(row, version):
         raise HTTPException(409, "申请状态已变更，请刷新后再办理")
 
 
+async def _details_by_request(db, org, model, ids):
+    if not ids:
+        return {}
+    rows = await db.scalars(
+        select(model).where(model.organization_id == org, model.request_id.in_(ids))
+    )
+    return {row.request_id: row for row in rows}
+
+
 async def views(db, ctx, rows):
     if not rows:
         return []
     org = ctx.organization_id
-    ids = [r.id for r in rows]
-    grouped = {i: [] for i in ids}
-    for step in await db.scalars(
-        select(ApprovalStep)
-        .where(ApprovalStep.organization_id == org, ApprovalStep.request_id.in_(ids))
-        .order_by(ApprovalStep.step_order)
-    ):
-        grouped[step.request_id].append(step)
-    details = {
-        d.request_id: d
-        for d in await db.scalars(
-            select(LeaveDetail).where(
-                LeaveDetail.organization_id == org, LeaveDetail.request_id.in_(ids)
-            )
-        )
-    }
-    business_details = {
-        d.request_id: d
-        for d in await db.scalars(
-            select(BusinessDetail).where(
-                BusinessDetail.organization_id == org, BusinessDetail.request_id.in_(ids)
-            )
-        )
-    }
+    # 草稿还没有流程和审批步骤。列表可混合多类申请，按实际类型分别批量取明细。
+    submitted = [r.id for r in rows if r.status != "draft"]
+    leaves = [r.id for r in rows if r.kind == "leave"]
+    business_ids = [r.id for r in rows if r.kind != "leave"]
+    grouped = {r.id: [] for r in rows}
+    if submitted:
+        for step in await db.scalars(
+            select(ApprovalStep)
+            .where(ApprovalStep.organization_id == org, ApprovalStep.request_id.in_(submitted))
+            .order_by(ApprovalStep.step_order)
+        ):
+            grouped[step.request_id].append(step)
+    details = await _details_by_request(db, org, LeaveDetail, leaves)
+    business_details = await _details_by_request(db, org, BusinessDetail, business_ids)
     people = {r.applicant_id for r in rows} | {
         s.reviewer_id for steps in grouped.values() for s in steps
     }
-    runs = {
-        run.resource_id: run
-        for run in await db.scalars(
-            select(FlowRun).where(
-                FlowRun.organization_id == org,
-                FlowRun.kind.in_(flow.OFFICE),
-                FlowRun.resource_id.in_(ids),
+    runs = (
+        {
+            run.resource_id: run
+            for run in await db.scalars(
+                select(FlowRun).where(
+                    FlowRun.organization_id == org,
+                    FlowRun.kind.in_(flow.OFFICE),
+                    FlowRun.resource_id.in_(submitted),
+                )
             )
-        )
-    }
+        }
+        if submitted
+        else {}
+    )
     by_run = {run.id: [] for run in runs.values()}
     if by_run:
         for task in await db.scalars(
@@ -233,7 +241,7 @@ async def draft(db, ctx, data, key, request_id=None):
         return cmd.result
     org = ctx.organization_id
     if request_id is not None:
-        row, _ = await load(db, ctx, request_id, lock=True)
+        row = await load_row(db, ctx, request_id, lock=True)
         if row.applicant_id != ctx.membership.id:
             raise HTTPException(404, "找不到申请")
         check_version(row, data.version)
@@ -268,7 +276,7 @@ async def draft(db, ctx, data, key, request_id=None):
         row.version += 1
     else:
         if data.previous_id is not None:
-            old, _ = await load(db, ctx, data.previous_id)
+            old = await load_row(db, ctx, data.previous_id)
             if (
                 old.applicant_id != ctx.membership.id
                 or old.status != "rejected"
@@ -301,10 +309,11 @@ async def draft(db, ctx, data, key, request_id=None):
     return await complete(db, ctx, row, cmd)
 
 
-async def route_for(db, row):
-    business = await db.scalar(
-        select(BusinessDetail).filter_by(organization_id=row.organization_id, request_id=row.id)
-    )
+async def route_for(db, row, business=None):
+    if row.kind == "expense" and business is None:
+        business = await db.scalar(
+            select(BusinessDetail).filter_by(organization_id=row.organization_id, request_id=row.id)
+        )
     return await chosen(
         db,
         row.organization_id,
@@ -318,22 +327,21 @@ async def submit(db, ctx, request_id, data, key):
     cmd = await begin(db, ctx, "submit", request_id, data, key)
     if cmd.result:
         return cmd.result
-    row, _ = await load(db, ctx, request_id, lock=True)
+    row = await load_row(db, ctx, request_id, lock=True)
     if row.applicant_id != ctx.membership.id:
         raise HTTPException(404, "找不到申请")
     check_version(row, data.version)
     if row.status != "draft":
         raise HTTPException(409, "请勿重复提交")
-    if not await db.scalar(
-        select(LeaveDetail.reason).filter_by(organization_id=ctx.organization_id, request_id=row.id)
-    ) and not await db.scalar(
-        select(BusinessDetail.reason).filter_by(
-            organization_id=ctx.organization_id, request_id=row.id
-        )
-    ):
+    # 提交时按锁定单据的类型读一次明细，选路和资源预占使用同一份数据。
+    model = LeaveDetail if row.kind == "leave" else BusinessDetail
+    detail = await db.scalar(
+        select(model).filter_by(organization_id=ctx.organization_id, request_id=row.id)
+    )
+    if not detail or not detail.reason:
         raise HTTPException(422, "请填写申请事由")
-
-    route = await route_for(db, row)
+    business = detail if isinstance(detail, BusinessDetail) else None
+    route = await route_for(db, row, business)
     if data.route_token != (route["route_token"] if route else None):
         raise HTTPException(
             409, "流程已变更，请重新预览后提交", headers={"X-Office-Conflict": "configuration"}
@@ -342,9 +350,6 @@ async def submit(db, ctx, request_id, data, key):
         [n["actors"][0] for n in route["nodes"] if n["action"] == "approve"]
         if route
         else await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id))
-    )
-    business = await db.scalar(
-        select(BusinessDetail).filter_by(organization_id=ctx.organization_id, request_id=row.id)
     )
     if row.kind == "expense" and business:
         fields = business.fields
