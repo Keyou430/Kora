@@ -2,7 +2,18 @@ import sys
 
 import pytest
 
-from scripts.benchmark_office import parse_args, percentile, summarize, validate_database_target
+from scripts.benchmark_office import (
+    parse_args,
+    percentile,
+    request_timings,
+    summarize,
+    validate_database_target,
+)
+
+
+def test_timing_separates_checkout_sql_and_request_work():
+    report = request_timings([(1.4, 0.3, 0.8), (1.4, 0.3, 0.8)])
+    assert report == {"pre_checkout_p95_ms": 300, "sql_p95_ms": 800, "other_p95_ms": 300}
 
 
 def test_template_backlog_requires_template(monkeypatch):

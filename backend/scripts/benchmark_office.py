@@ -60,6 +60,17 @@ def summarize(latencies: list[float], successes: list[bool]) -> dict[str, int | 
     }
 
 
+def request_timings(samples):
+    # 逐请求拆分耗时后再计算分位数。SQL 包含异步驱动等待及事件循环恢复的时间。
+    before = [start for _, start, _ in samples]
+    sql = [elapsed for _, _, elapsed in samples]
+    other = [max(0, total - start - elapsed) for total, start, elapsed in samples]
+    return {
+        key + "_p95_ms": round(percentile(values, 0.95) * 1000, 2)
+        for key, values in (("pre_checkout", before), ("sql", sql), ("other", other))
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Local-only office performance benchmark")
     parser.add_argument("--profile", choices=("pilot",), default="pilot")
@@ -292,12 +303,25 @@ async def measure(args, db, probe, t, client, sizes):
     counter = ContextVar("queries", default=None)
     by_pid = {}
 
+    @event.listens_for(db.sync_engine, "checkout")
+    def checkout(*_):
+        count = counter.get()
+        if count is not None and len(count) > 1 and count[2] is None:
+            count[2] = time.perf_counter()
+
+    @event.listens_for(db.sync_engine, "after_cursor_execute")
+    def sql_elapsed(conn, *_):
+        count = counter.get()
+        if count is not None and len(count) > 1:
+            count[4] += time.perf_counter() - count[3]
+
     @event.listens_for(db.sync_engine, "before_cursor_execute")
     def sql_count(conn, *_):
         count = counter.get()
         if count is not None:
             count[0] += 1
             if len(count) > 1:
+                count[3] = time.perf_counter()
                 by_pid[conn.connection.driver_connection.get_server_pid()] = count[1]
 
     async def project(path, body=None):
@@ -361,6 +385,17 @@ async def measure(args, db, probe, t, client, sizes):
             waits = dict.fromkeys(stats, 0)
             deadline = time.monotonic() + length
             locks = []
+            delays = []
+            timings = {name: [] for name in stats}
+            wall_start = time.monotonic()
+            cpu_start = time.process_time()
+
+            async def observe_loop():
+                # 在相同事件循环上观察定时器唤醒推迟量，避免把调度等待误判为数据库锁。
+                while time.monotonic() < deadline:
+                    target = time.monotonic() + 0.05
+                    await asyncio.sleep(0.05)
+                    delays.append(max(0, time.monotonic() - target))
 
             async def watch():
                 async with probe.connect() as conn:
@@ -380,14 +415,17 @@ async def measure(args, db, probe, t, client, sizes):
                         await asyncio.sleep(0.25)
 
             async def request(name, *a, **kw):
-                count = [0, name]
+                count = [0, name, None, 0.0, 0.0]
                 token = counter.set(count)
                 then = time.perf_counter()
-                r = await t.api(*a, expect=None, **kw)
-                stats[name].append(
-                    (time.perf_counter() - then, r.is_success, count[0], r.status_code)
-                )
-                counter.reset(token)
+                try:
+                    r = await t.api(*a, expect=None, **kw)
+                finally:
+                    counter.reset(token)
+                elapsed = time.perf_counter() - then
+                stats[name].append((elapsed, r.is_success, count[0], r.status_code))
+                if count[2] is not None:
+                    timings[name].append((elapsed, count[2] - then, count[4]))
                 return r.json() if r.is_success else None
 
             async def worker(actor):
@@ -418,7 +456,7 @@ async def measure(args, db, probe, t, client, sizes):
                             ),
                         )
 
-            await asyncio.gather(watch(), *(worker(first + i) for i in range(n)))
+            await asyncio.gather(watch(), observe_loop(), *(worker(first + i) for i in range(n)))
             if not warm:
                 metrics = {}
                 for name, rows in stats.items():
@@ -427,6 +465,8 @@ async def measure(args, db, probe, t, client, sizes):
                     ms, ok, sql, codes = zip(*rows)
                     metrics[name] = dict(
                         **summarize(ms, ok),
+                        **request_timings(timings[name]),
+                        timing_samples=len(timings[name]),
                         mean_sql=round(sum(sql) / len(sql), 2),
                         observed_lock_waits=waits[name],
                         statuses={code: codes.count(code) for code in set(codes)},
@@ -434,6 +474,10 @@ async def measure(args, db, probe, t, client, sizes):
                 report["runs"].append(
                     dict(
                         workers=n,
+                        wall_seconds=round(time.monotonic() - wall_start, 2),
+                        app_cpu_seconds=round(time.process_time() - cpu_start, 2),
+                        loop_lag_p95_ms=round(percentile(delays, 0.95) * 1000, 2),
+                        loop_samples=len(delays),
                         metrics=metrics,
                         lock_samples=len(locks),
                         samples_waiting=sum(v > 0 for v in locks),
