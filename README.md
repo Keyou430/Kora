@@ -3,6 +3,7 @@
 Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径保留上游入口。
 
 - [公共流程接入与验收记录](docs/Kora-下一阶段验收记录.md) · [管理员配置与接入规则](docs/office-pilot-runbook.md#公共流程与本地复验) · [业务离线预演](docs/Kora-业务适配.md)
+- [模板积压与并发复测](docs/Kora-下一阶段验收记录.md#存量模板并发复测) · [隔离压测及 PostgreSQL 连接预算](docs/office-pilot-runbook.md#隔离验证)
 - [前期实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
 - [桌面工作台](docs/预览/统一集成/联调-1440-主管首页.png) 与 [手机办事大厅](docs/预览/统一集成/联调-390-office.png)
 - [部署、验收及回退手册](docs/office-pilot-runbook.md) 供后续试点使用。本轮仅在本地隔离环境验证。外部模型和通知默认不启用。
