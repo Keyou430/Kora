@@ -1,0 +1,11 @@
+# 与 compose.yaml 叠加。服务器只拉取已验证镜像，不接收构建上下文。
+services:
+  api:
+    build: !reset null
+    image: ${KORA_API_IMAGE:?missing API image}
+  web:
+    build: !reset null
+    image: ${KORA_WEB_IMAGE:?missing web image}
+  rag-worker:
+    build: !reset null
+    image: ${KORA_WORKER_IMAGE:?missing worker image}

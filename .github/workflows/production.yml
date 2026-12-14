@@ -1,0 +1,72 @@
+name: Kora production
+run-name: Production from staging run ${{ inputs.staging_run_id }} by @${{ github.actor }}
+on:
+  workflow_dispatch:
+    inputs:
+      staging_run_id:
+        description: 已成功部署至测试环境的 CI 运行编号
+        required: true
+        type: string
+      confirmation:
+        description: 核对版本、数据库兼容性和备份计划后输入 PRODUCTION
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      attempt: ${{ steps.source.outputs.attempt }}
+    steps:
+      - name: Verify confirmation and successful main deployment
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.staging_run_id }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && "$CONFIRMATION" == PRODUCTION ]]
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.path == ".github/workflows/ci.yml" and .event == "push"
+              and .head_repository.full_name == $repo and .head_branch == "main"
+              and .status == "completed" and .conclusion == "success")
+            | [.head_sha, .run_attempt] | @tsv')
+          read -r sha attempt <<< "$source"
+          [[ $sha =~ ^[a-f0-9]{40}$ && $attempt =~ ^[1-9][0-9]*$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
+          echo "待发布提交 [$sha]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    concurrency: kora-production
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Promote tested images without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.staging_run_id }}
+          ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: bash deploy/scripts/publish.sh production "$RUN_ID" "kora-tested-$ATTEMPT"
