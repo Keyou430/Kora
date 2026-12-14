@@ -6,6 +6,8 @@ import type {
   PipelineTask,
   PipelineTaskDraft,
 } from "../api/services/pipelineService";
+import { useOfficeQuery } from "./officeHooks";
+import { FlowTimeline, TaskControls } from "./FlowProgress";
 import { renderSafeAssistantMarkdown } from "../security/safeMarkdown";
 import {
   asObject,
@@ -36,6 +38,7 @@ type PipelineDecisionView = {
   status: string;
   summary: string;
   title: string;
+  workflow: PipelineDecision["workflow"] | null;
 };
 
 type PipelineOutputView = {
@@ -95,6 +98,7 @@ function mapDecision(
     status: readString(item.status, "pending"),
     summary: readString(item.summary, ""),
     title: readString(item.title, `审批 ${index + 1}`),
+    workflow: (item.workflow as PipelineDecisionView["workflow"]) ?? null,
   };
 }
 
@@ -139,6 +143,76 @@ function messageForError(error: unknown) {
   return errorStatus(error) === 403
     ? "没有 Pipeline 访问权限"
     : "Pipeline 加载失败";
+}
+
+function ReportWorkflow({ decision, service, reload }: {
+  decision: PipelineDecisionView;
+  service: PipelineService;
+  reload: () => void;
+}) {
+  const flow = decision.workflow;
+  if (!flow) return null;
+  const taskId = flow.node_task_id;
+  return (
+    <>
+      {flow.review_text ? (
+        <details className="report-review" open>
+          <summary>本次报告全文</summary>
+          <pre>{flow.review_text}</pre>
+        </details>
+      ) : taskId ? <a href={`/pipeline?review=${decision.id}`}>核对本次报告全文</a> : null}
+      <FlowTimeline flow={flow} />
+      {taskId && (
+        <TaskControls
+          key={taskId}
+          flow={flow}
+          includeReview
+          reload={reload}
+          execute={(action, comment) => service.executeReportWorkflow(decision.id, {
+            node_task_id: taskId,
+            action: action as "approve" | "reject",
+            comment,
+          })}
+        />
+      )}
+    </>
+  );
+}
+
+const decisionLabels: Record<string, string> = {
+  pending: "待审核",
+  approved: "已批准",
+  changes_requested: "已退回修改",
+};
+
+export function ReportReviewPage({ service, reviewId }: { service: PipelineService; reviewId: string }) {
+  // 深链接只读取指定单据，避免加载无关任务、缓存或其他版本的正文。
+  const query = useOfficeQuery(useCallback(async () => {
+    if (!/^[1-9]\d*$/.test(reviewId)) return null;
+    const { items } = await service.listDecisions(reviewId);
+    const item = items?.find((row) => String(row.id) === reviewId && row.workflow);
+    return item ? mapDecision(item, 0) : null;
+  }, [reviewId, service]));
+  const decision = query.value;
+  return (
+    <main aria-label="报告复核" className="hx-card">
+      <div className="hx-title">
+        <h1>报告复核</h1>
+        <a href="/inbox">返回待办</a>
+      </div>
+      {query.error ? <p role="alert">{query.error}</p>
+        : decision === undefined ? <p>正在加载报告…</p>
+        : !decision ? <p>报告已失效或当前身份无权查看。</p>
+        : <>
+          <div className="hx-title">
+            <h2>{decision.title}</h2>
+            <small>{decisionLabels[decision.status] ?? decision.status}</small>
+          </div>
+          {decision.summary && <p>{decision.summary}</p>}
+          <ReportWorkflow decision={decision} service={service} reload={query.reload} />
+        </>}
+    </main>
+  );
 }
 
 export function PipelinePage({
@@ -555,34 +629,40 @@ export function PipelinePage({
               关闭
             </button>
           </div>
-          <label>
+          {decisions.some(d=>!d.workflow)&&<label>
             修改说明
             <textarea
               onChange={(event) => setChangeReason(event.target.value)}
               value={changeReason}
             />
-          </label>
+          </label>}
           {decisions.length ? (
             <ul>
               {decisions.map((decision) => (
                 <li key={decision.id}>
                   <strong>{decision.title}</strong>
-                  <span>{decision.status}</span>
+                  <span>{decisionLabels[decision.status] ?? decision.status}</span>
                   {decision.summary ? <p>{decision.summary}</p> : null}
-                  <button
-                    disabled={actionPending === decision.id}
-                    onClick={() => void approveDecision(decision)}
-                    type="button"
-                  >
-                    批准 {decision.title}
-                  </button>
-                  <button
-                    disabled={!changeReason.trim() || actionPending === decision.id}
-                    onClick={() => void requestChanges(decision)}
-                    type="button"
-                  >
-                    要求修改 {decision.title}
-                  </button>
+                  {decision.workflow ? (
+                    <ReportWorkflow decision={decision} service={service} reload={() => void refreshPipeline()} />
+                  ) : (
+                    <>
+                      <button
+                        disabled={actionPending === decision.id}
+                        onClick={() => void approveDecision(decision)}
+                        type="button"
+                      >
+                        批准 {decision.title}
+                      </button>
+                      <button
+                        disabled={!changeReason.trim() || actionPending === decision.id}
+                        onClick={() => void requestChanges(decision)}
+                        type="button"
+                      >
+                        要求修改 {decision.title}
+                      </button>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

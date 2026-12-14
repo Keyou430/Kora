@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { AppRuntime } from "./appRuntime";
 import type { UserResponse } from "../api/services/authService";
 import { OfficePage } from "../pages/OfficePage";
+import { ReportReviewPage } from "../pages/PipelinePage";
 import { InboxPage } from "../pages/InboxPage";
 import { MessagesPage } from "../pages/MessagesPage";
 import { PortalPage } from "../pages/PortalPage";
@@ -15,8 +16,8 @@ import { useCommand, useOfficeQuery } from "../pages/officeHooks";
 import "./office.css";
 import "./workspace.css";
 
-type Props = { runtime: AppRuntime; route: string };
-export function OfficeShell({ runtime, route }: Props) {
+type Props = { runtime: AppRuntime; route: string; reviewId?: string };
+export function OfficeShell({ runtime, route, reviewId }: Props) {
   const store = runtime.auth.store;
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const cmd = useCommand();
@@ -62,12 +63,13 @@ export function OfficeShell({ runtime, route }: Props) {
       key={state.organizationId + ":" + state.user.membership_id}
       runtime={runtime}
       route={route}
+      reviewId={reviewId}
       user={state.user}
     />
   );
 }
 
-function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
+function Workspace({ runtime, route, user, reviewId }: Props & { user: UserResponse }) {
   const { auth, services } = runtime;
   const service = services.office;
   const org = user.organization_id;
@@ -160,7 +162,9 @@ function Workspace({ runtime, route, user }: Props & { user: UserResponse }) {
               requestId={Number(new URLSearchParams(location.search).get("requestId"))}
             />
           )}
-          {route === "inbox" && <InboxPage service={service} />}
+          {route === "inbox" && (reviewId === undefined
+            ? <InboxPage service={service} />
+            : <ReportReviewPage key={reviewId} service={services.pipeline} reviewId={reviewId} />)}
           {route === "messages" && <MessagesPage service={service} />}
           {route === "organization" && (
             <OrganizationPage

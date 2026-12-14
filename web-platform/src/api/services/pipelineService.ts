@@ -1,3 +1,4 @@
+import type { Workflow } from "./officeService";
 import type { ApiClient } from "../client";
 import { appendQuery, type QueryValue } from "./serviceUtils";
 
@@ -66,6 +67,11 @@ export type PipelineDecision = {
   rejection_reason?: string | null;
   reason_type?: string | null;
   decided_at?: string | null;
+  workflow?: (Workflow & {
+    review_text?: string;
+    resource_id: number;
+    resource_version: number;
+  }) | null;
 };
 
 export type PipelineDecisionListResponse = {
@@ -77,6 +83,11 @@ export type PipelineRequestChangesPayload = {
 };
 export type PipelineApprovePayload = {
   comment?: string;
+};
+export type ReportWorkflowAction = {
+  node_task_id: number;
+  action: "approve" | "reject";
+  comment: string;
 };
 
 export type PipelineOutput = {
@@ -96,13 +107,17 @@ export type PipelineService = {
     id: number | string,
     payload?: PipelineApprovePayload,
   ): Promise<PipelineDecision>;
+  executeReportWorkflow(
+    decisionId: string,
+    body: ReportWorkflowAction,
+  ): Promise<PipelineDecision>;
   createDraft(request: PipelineTaskRequest): Promise<PipelineTaskDraft>;
   createTask(request: PipelineTaskRequest): Promise<PipelineTask>;
   downloadOutput(id: number | string): Promise<Blob>;
   getOutput(id: number | string): Promise<PipelineOutput>;
   getRun(id: number | string): Promise<PipelineRun>;
   getTask(id: number | string): Promise<PipelineTask>;
-  listDecisions(): Promise<PipelineDecisionListResponse>;
+  listDecisions(decisionId?:string): Promise<PipelineDecisionListResponse>;
   listTasks(query?: PipelineTaskListQuery): Promise<PipelineTaskListResponse>;
   requestChanges(
     id: number | string,
@@ -149,6 +164,18 @@ export function createPipelineService(client: ApiClient): PipelineService {
         },
       );
     },
+    executeReportWorkflow(decisionId, body) {
+      return client.request<PipelineDecision>(
+        `/dashboard/decisions/${decisionId}/workflow`,
+        {
+          method: "POST",
+          headers: {
+            "Idempotency-Key": `report-workflow:${decisionId}:${body.node_task_id}:${body.action}`,
+          },
+          body,
+        },
+      );
+    },
     createDraft(request) {
       return client.request<PipelineTask>("/pipeline/tasks/draft", {
         method: "POST",
@@ -182,8 +209,8 @@ export function createPipelineService(client: ApiClient): PipelineService {
     getTask(id) {
       return client.request<PipelineTask>(`/pipeline/tasks/${id}`);
     },
-    listDecisions() {
-      return client.request<PipelineDecisionListResponse>("/dashboard/decisions");
+    listDecisions(decisionId) {
+      return client.request<PipelineDecisionListResponse>(appendQuery("/dashboard/decisions",{decision_id:decisionId}));
     },
     listTasks(query) {
       return client.request<PipelineTaskListResponse>(

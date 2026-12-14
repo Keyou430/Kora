@@ -399,6 +399,121 @@ async def run():
             (shots / "baseline.json").write_text(
                 json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf8"
             )
+            # 先固定旧业务基线，再用同一批账号验证模板更新不会改写在途流程。
+            await go(admin, "/organization")
+            editor = admin.get_by_role("region", name="流程模板管理")
+            await editor.get_by_label("节点 1 名称").fill("部门联合审核")
+            await editor.get_by_label("节点 1 办理人来源").select_option("members")
+            for name in ("manager", "substitute"):
+                await editor.get_by_role("checkbox", name=name).check()
+            await editor.get_by_label("试算申请人").select_option(str(team.ids[0]))
+            await editor.get_by_role("button", name="试算路径").click()
+            await editor.get_by_text("试算完成", exact=False).wait_for()
+            await snap(admin, "流程试算")
+            await editor.get_by_role("button", name="发布模板").click()
+            await msg(admin, "已发布版本 1")
+            employee = await enter("employee")
+            employee.on("dialog", lambda dialog: dialog.accept())
+            await fill(employee, "多人办理演练")
+            await press(employee, "提交申请")
+            await msg(employee, "审批中")
+            old = employee.url[len(base) :]
+            await editor.get_by_label("节点 1 名称").fill("新版本部门审核")
+            await editor.get_by_role("button", name="发布模板").click()
+            await msg(admin, "已发布版本 2")
+            await go(m, old)
+            await m.get_by_text("流程进度 · 版本 1").wait_for()
+            assert "新版本部门审核" not in await m.locator("body").inner_text()
+            await press(m, "通过")
+            await m.get_by_text("本人 · 已完成", exact=False).wait_for()
+            await go(sub, old)
+            await snap(sub, "联合审核")
+            await press(sub, "通过")
+            await msg(sub, "已通过")
+            await go(employee, old)
+            await msg(employee, "已通过")
+            await snap(employee, "会签结果")
+
+            # 项目负责人只在验收通过后看到进度增加。参与者从统一待办打开交接。
+            def assignment(key, name, actor, action):
+                return dict(
+                    key=key, name=name, action=action, source="members", members=[team.ids[actor]]
+                )
+
+            await team.api(
+                4,
+                "/settings/flows/publish",
+                dict(
+                    kind="project",
+                    expected_revision=0,
+                    nodes=[
+                        assignment("deliver", "交付验收资料", 0, "handover"),
+                        assignment("receive", "接收验收资料", 1, "confirm"),
+                        assignment("accept", "项目负责人验收", 4, "accept"),
+                    ],
+                ),
+            )
+            await go(admin, "/projects")
+            await admin.get_by_role("combobox", name="项目", exact=True).select_option(
+                label="跨部门协同"
+            )
+            assert not await admin.get_by_role("combobox", name="负责人").count()
+            await admin.get_by_label("任务名称").fill("联合验收资料")
+            await press(admin, "发起项目交接")
+            await admin.get_by_text("联合验收资料", exact=False).first.wait_for()
+            for tab, stage, action in (
+                (employee, "交付验收资料", "交付任务"),
+                (m, "接收验收资料", "确认交接"),
+                (admin, "项目负责人验收", "通过验收"),
+            ):
+                await go(tab, "/inbox")
+                await tab.get_by_role("link", name=stage, exact=True).click()
+                await tab.get_by_role("button", name=action, exact=True).wait_for()
+                if tab == m:
+                    await snap(tab, "项目交接")
+                await press(tab, action)
+                await tab.get_by_role("button", name=action, exact=True).wait_for(state="detached")
+            await admin.get_by_text("2/2 已完成", exact=False).first.wait_for()
+
+            # 用进程内模拟执行器产生真实版本记录，报告不写入外部存储。
+            from pytest import MonkeyPatch
+            from test_pipeline_flow_review import _generated_decision
+
+            await team.api(
+                4,
+                "/settings/flows/publish",
+                dict(
+                    kind="report",
+                    expected_revision=0,
+                    nodes=[
+                        assignment("review", "业务复核", 3, "approve"),
+                        assignment("final", "报告终审", 4, "approve"),
+                    ],
+                ),
+            )
+            with MonkeyPatch.context() as patch:
+                decision = await _generated_decision(team, client, patch)
+            for tab, stage in ((sub, "业务复核"), (admin, "报告终审")):
+                await go(tab, "/inbox")
+                await tab.get_by_role("link", name=stage, exact=True).click()
+                dialog = tab.get_by_role("main", name="报告复核")
+                approve = dialog.get_by_role("button", name="通过", exact=True)
+                await approve.wait_for()
+                await dialog.get_by_text("Reviewable content.", exact=False).wait_for()
+                assert tab.url.endswith(f"/pipeline?review={decision.id}")
+                assert await tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                await dialog.get_by_role("link", name="返回待办").wait_for()
+                assert await dialog.evaluate("el => !!el.closest('.hx-workspace')")
+                # 固定抽屉即便能点击也可能遮住底层操作，报告详情应随正文自然滚动。
+                assert await dialog.evaluate("el => getComputedStyle(el).position !== 'fixed'")
+                if tab == admin:
+                    await tab.screenshot(path=shots / f"联调-{width}-报告终审.png", full_page=True)
+                await approve.click()
+                await approve.wait_for(state="detached")
+                await tab.wait_for_load_state("networkidle")
+            reports = await client.get("/api/dashboard/decisions", headers=team.headers[1])
+            assert reports.json()["items"][0]["status"] == "approved"
+            assert not errors, errors
             print("PASS flow")
         finally:
             for ctx in browser.contexts:

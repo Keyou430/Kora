@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { PipelineService } from "../api/services/pipelineService";
-import { PipelinePage } from "./PipelinePage";
+import { PipelinePage, ReportReviewPage } from "./PipelinePage";
 
 function createCache() {
   return {
@@ -64,6 +64,11 @@ function createService(
           summary: "需要主管确认预算",
         },
       ],
+    })),
+    executeReportWorkflow: vi.fn(async (decisionId) => ({
+      id: decisionId,
+      status: "approved",
+      title: "报告复核",
     })),
     listTasks: vi.fn(async () => ({
       items: [
@@ -213,6 +218,73 @@ describe("PipelinePage", () => {
     expect(service.requestChanges).toHaveBeenCalledWith("decision-1", {
       reason: "请补充数据来源",
     });
+  });
+
+  it("uses the report workflow task controls when a fixed template is returned", async () => {
+    const service = createService({
+      listDecisions: vi.fn(async () => ({
+        items: [
+          {
+            id: "report-1",
+            status: "pending",
+            title: "AI 周报",
+            summary: "待复核",
+            workflow: {
+              review_text:"报告正文仅限当前版本",
+              id: 9,
+              version: 1,
+              revision: 1,
+              status: "active",
+              cursor: 0,
+              node_task_id: 42,
+              resource_id: 5,
+              resource_version: 8,
+              nodes: [{ name: "部门复核", action: "approve", mode: "all", return_to: null }],
+              tasks: [
+                {
+                  id: 42,
+                  position: 0,
+                  name: "部门复核",
+                  state: "pending",
+                  member_id: 11,
+                  cycle: 1,
+                  action: "approve",
+                  comment: "",
+                  mine: true,
+                },
+              ],
+            },
+          },
+        ],
+      })),
+    });
+    const user = userEvent.setup();
+
+    render(<PipelinePage cache={createCache()} organizationId={7} service={service} />);
+    await user.click(await screen.findByRole("button", { name: "查看审批" }));
+    expect(screen.getByRole("region", { name: "流程进度" })).toBeInTheDocument();
+    expect(screen.getByText("报告正文仅限当前版本")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "通过" }));
+
+    expect(service.executeReportWorkflow).toHaveBeenCalledWith("report-1", {
+      node_task_id: 42,
+      action: "approve",
+      comment: "",
+    });
+    expect(service.approveDecision).not.toHaveBeenCalled();
+  });
+
+  it("opens only the assigned report without fetching unrelated tasks", async () => {
+    const service = createService({
+      listDecisions: vi.fn(async () => ({ items: [] })),
+    });
+    render(<ReportReviewPage reviewId="19" service={service} />);
+    expect(await screen.findByText("报告已失效或当前身份无权查看。")).toBeInTheDocument();
+    expect(service.listDecisions).toHaveBeenCalledWith("19");
+    expect(service.listTasks).not.toHaveBeenCalled();
+    expect(service.getOutput).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "返回待办" })).toHaveAttribute("href", "/inbox");
+    expect(screen.queryByRole("button", { name: "通过" })).toBeNull();
   });
 
   it("downloads the selected markdown output", async () => {
