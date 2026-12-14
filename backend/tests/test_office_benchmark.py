@@ -3,6 +3,7 @@ import sys
 import pytest
 
 from scripts.benchmark_office import (
+    combine,
     parse_args,
     percentile,
     request_timings,
@@ -22,6 +23,44 @@ def test_template_backlog_requires_template(monkeypatch):
         parse_args()
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--template"])
     assert parse_args().template_backlog
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--mixed-backlog", "--template"],
+        ["--processes", "0"],
+        ["--processes", "3", "--concurrencies", "2", "60"],
+        ["--duration-seconds", "0"],
+        ["--warmup-seconds", "-1"],
+    ],
+)
+def test_invalid_load_profiles(monkeypatch, args):
+    monkeypatch.setattr(sys, "argv", ["benchmark_office.py", *args])
+    with pytest.raises(SystemExit):
+        parse_args()
+
+
+def test_combine_uses_individual_requests_and_one_database_monitor():
+    def part(samples, monitor):
+        return dict(
+            stats={"inbox": [(x, True, 5, 200, x / 2) for x in samples]},
+            timings={"inbox": [(x, x / 4, x / 2) for x in samples]},
+            delays=[0.01],
+            locks=[0, 1] if monitor else [],
+            wall=2,
+            cpu=1,
+            connections=[(3, 1, 2), (4, 2, 1)] if monitor else [],
+        )
+
+    result = combine(2, [part([0.1, 0.2, 0.3], True), part([1.0], False)])
+    assert result["app_cpu_seconds"] == result["wall_seconds"] == 2
+    assert result["samples_waiting"] == 1 and result["pool_peak"] == 4
+    assert result["mean_idle_in_transaction"] == 1.5
+    metric = result["metrics"]["inbox"]
+    assert metric["p95_ms"] == 895 and metric["connection_hold_p95_ms"] == 447.5
+    assert metric["observed_lock_waits"] is None
+    assert metric["requests"] == metric["timing_samples"] == 4
 
 
 def test_benchmark_rejects_non_dedicated_or_non_local_database(monkeypatch) -> None:

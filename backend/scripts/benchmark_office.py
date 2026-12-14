@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from contextvars import ContextVar
 import re
 import sys
@@ -13,6 +15,23 @@ import platform
 import time
 from pathlib import Path
 from urllib.parse import urlparse
+
+
+def scenarios(mixed):
+    from office_support import FORM
+
+    forms = [FORM]
+    if mixed:
+        forms.extend(
+            [
+                dict(kind="general", reason="会务", fields={"category": "会议"}),
+                dict(kind="certificate", reason="证明", fields={"document": "在职证明"}),
+                dict(
+                    kind="seal", reason="合同用印", fields={"document": "合同", "purpose": "测试"}
+                ),
+            ]
+        )
+    return forms
 
 
 def validate_database_target(
@@ -76,6 +95,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--profile", choices=("pilot",), default="pilot")
     parser.add_argument("--template", action="store_true", help="启用固定模板及路径预览")
     parser.add_argument("--template-backlog", action="store_true", help="存量待办也绑定固定模板")
+    parser.add_argument("--processes", type=int, default=1, help="独立 ASGI 应用进程数")
+    parser.add_argument(
+        "--mixed-backlog", action="store_true", help="四种业务模板均分存量，轮流发起新单"
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--projects", type=int, default=100)
     parser.add_argument("--concurrencies", type=int, nargs="+", default=[10, 30, 60])
@@ -83,8 +106,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--duration-seconds", type=int, default=300)
     parser.add_argument("--report", type=Path, default=Path("office-perf.json"))
     args = parser.parse_args()
+    if args.mixed_backlog and not args.template_backlog:
+        parser.error("--mixed-backlog 需要同时启用 --template-backlog")
     if args.template_backlog and not args.template:
         parser.error("--template-backlog 需要同时启用 --template")
+    if not 1 <= args.processes <= min(args.concurrencies):
+        parser.error("进程数须在 1 到最小并发数之间")
+    if args.warmup_seconds < 0 or args.duration_seconds < 1:
+        parser.error("预热不能为负，测量至少一秒")
     return args
 
 
@@ -127,9 +156,10 @@ async def run(args: argparse.Namespace) -> dict:
             )
         if count:
             raise ValueError("目标隔离数据库不为空，停止运行")
+        os.environ["WEB_CONCURRENCY"] = str(args.processes)
         os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
         sys.path[:0] = [str(Path(__file__).resolve().parents[1] / d) for d in ("", "tests")]
-        from app.database import Base, SessionLocal, engine as db
+        from app.database import Base, SessionLocal, engine as db, get_db
         from app.main import app
         from httpx import ASGITransport, AsyncClient
         from office_support import build_team
@@ -144,8 +174,10 @@ async def run(args: argparse.Namespace) -> dict:
                 transport=ASGITransport(app=app), base_url="http://localhost"
             ) as client:
                 team = await build_team(SessionLocal, client)
+                # 使用正式的依赖图，避免测试覆盖触发 FastAPI 逐请求重建依赖。
+                app.dependency_overrides.pop(get_db, None)
                 async with db.begin() as c:
-                    sizes = await seed(c, team, args.seed)
+                    sizes = await seed(c, team, args.seed, scenarios(args.mixed_backlog))
                 return await measure(args, db, engine, team, client, sizes)
         finally:
             await db.dispose()
@@ -153,11 +185,17 @@ async def run(args: argparse.Namespace) -> dict:
         await engine.dispose()
 
 
-async def seed(c, t, seed):
+async def seed(c, t, seed, forms):
     from sqlalchemy import text
 
     bind = dict(
-        org=t.org, other=t.other, mid=t.ids[0], user=t.users[0], reviewer=t.ids[1], seed=seed
+        kinds=[form["kind"] for form in forms],
+        org=t.org,
+        other=t.other,
+        mid=t.ids[0],
+        user=t.users[0],
+        reviewer=t.ids[1],
+        seed=seed,
     )
     for sql in [
         """INSERT INTO users(username,email,normalized_email,password_hash,role_id,default_organization_id,is_active)
@@ -171,18 +209,33 @@ async def seed(c, t, seed):
         JOIN organization_placements p ON p.membership_id=:mid AND p.organization_id=m.organization_id
         WHERE u.username LIKE 'bench%'""",
         """INSERT INTO office_requests(organization_id,number,applicant_id,kind,version,status,submitted_at,completed_at)
-        SELECT m.organization_id,'BENCH-'||i,m.id,'leave',2,CASE WHEN i<=10000 THEN 'processing' ELSE 'approved' END,
+        SELECT m.organization_id,'BENCH-'||i,m.id,
+        CASE WHEN i<=10000 THEN (CAST(:kinds AS text[]))[1+(i-1)%cardinality(CAST(:kinds AS text[]))]
+        ELSE 'leave' END,2,CASE WHEN i<=10000 THEN 'processing' ELSE 'approved' END,
         now()-(i+CAST(:seed AS integer))*interval '1 second',CASE WHEN i>10000 THEN now() END
         FROM generate_series(1,100000) i JOIN organization_memberships m ON m.user_id=:user
         AND m.organization_id=CASE WHEN i<=50000 THEN CAST(:org AS integer) ELSE CAST(:other AS integer) END""",
         """INSERT INTO office_leave_details(organization_id,request_id,leave_type,start_date,end_date,reason)
-        SELECT organization_id,id,'annual',current_date,current_date,'benchmark' FROM office_requests""",
+        SELECT organization_id,id,'annual',current_date,current_date,'benchmark' FROM office_requests WHERE kind='leave'""",
         """INSERT INTO office_approval_steps(organization_id,request_id,step_order,reviewer_id,status,activated_at)
         SELECT organization_id,id,1,:reviewer,'active',submitted_at FROM office_requests WHERE status='processing'""",
+        # 预热前更新批量新增的成员与汇报关系统计，避免各轮依赖自动分析的触发时机。
+        "ANALYZE users",
+        "ANALYZE organization_memberships",
+        "ANALYZE organization_placements",
         "ANALYZE office_requests",
         "ANALYZE office_approval_steps",
     ]:
         await c.execute(text(sql), bind)
+    for form in forms[1:]:
+        await c.execute(
+            text("""
+            INSERT INTO office_business_details(organization_id,request_id,reason,fields)
+            SELECT organization_id,id,:reason,CAST(:fields AS json)
+            FROM office_requests WHERE kind=:kind
+        """),
+            dict(kind=form["kind"], reason=form["reason"], fields=json.dumps(form["fields"])),
+        )
     counts = tuple(
         (
             await c.execute(
@@ -198,16 +251,12 @@ async def seed(c, t, seed):
     return counts
 
 
-async def seed_template_backlog(team):
+async def seed_template_backlog(team, forms):
     from sqlalchemy import text
     from app.services.office_flow import chosen
 
     # 所有合成员工沿用样本员工的岗位和主管，按编号轮流分摊积压单据。
     async with team.db() as session:
-        route = await chosen(session, team.org, "leave", team.ids[0])
-        node = route["nodes"][0]
-        if len(route["nodes"]) != 1 or node["actors"] != [team.ids[1]]:
-            raise ValueError("模板积压样本需要单一直属主管")
         await session.execute(
             text("""
             WITH staff AS (
@@ -223,32 +272,38 @@ async def seed_template_backlog(team):
         """),
             dict(org=team.org, member=team.ids[1]),
         )
-        # 复用真实模板解析出的节点与人员，保留已有审批步骤，避免待办重复计数。
-        await session.execute(
-            text("""
-            WITH seeded AS (
-                INSERT INTO flow_runs (organization_id,kind,resource_id,resource_version,
-                    applicant_id,template_id,revision,nodes,cursor,cycle,version,status,created_at)
-                SELECT organization_id,kind,id,1,applicant_id,:template_id,:revision,
-                    CAST(:nodes AS json),0,1,1,'active',submitted_at
-                FROM office_requests WHERE organization_id=:org AND status='processing'
-                RETURNING id,organization_id,created_at
+        for form in forms:
+            route = await chosen(session, team.org, form["kind"], team.ids[0])
+            node = route["nodes"][0]
+            if len(route["nodes"]) != 1 or node["actors"] != [team.ids[1]]:
+                raise ValueError("模板积压样本需要同一位审批人")
+            # 复用真实模板解析出的节点与人员，保留已有审批步骤，避免待办重复计数。
+            await session.execute(
+                text("""
+                WITH seeded AS (
+                    INSERT INTO flow_runs (organization_id,kind,resource_id,resource_version,
+                        applicant_id,template_id,revision,nodes,cursor,cycle,version,status,created_at)
+                    SELECT organization_id,kind,id,1,applicant_id,:template_id,:revision,
+                        CAST(:nodes AS json),0,1,1,'active',submitted_at
+                    FROM office_requests WHERE organization_id=:org AND status='processing' AND kind=:kind
+                    RETURNING id,organization_id,created_at
+                )
+                INSERT INTO flow_tasks (organization_id,run_id,position,cycle,member_id,action,
+                    name,state,comment,created_at,due_at)
+                SELECT organization_id,id,0,1,:member,'approve',:name,'pending','',created_at,
+                    created_at + interval '1 hour' * CAST(:hours AS integer) FROM seeded
+            """),
+                dict(
+                    org=team.org,
+                    kind=form["kind"],
+                    template_id=route["template_id"],
+                    revision=route["revision"],
+                    nodes=json.dumps(route["nodes"]),
+                    member=team.ids[1],
+                    name=node["name"],
+                    hours=node["hours"],
+                ),
             )
-            INSERT INTO flow_tasks (organization_id,run_id,position,cycle,member_id,action,
-                name,state,comment,created_at,due_at)
-            SELECT organization_id,id,0,1,:member,'approve',:name,'pending','',created_at,
-                created_at + interval '1 hour' * CAST(:hours AS integer) FROM seeded
-        """),
-            dict(
-                org=team.org,
-                template_id=route["template_id"],
-                revision=route["revision"],
-                nodes=json.dumps(route["nodes"]),
-                member=team.ids[1],
-                name=node["name"],
-                hours=node["hours"],
-            ),
-        )
         await session.execute(text("ANALYZE flow_runs"))
         await session.execute(text("ANALYZE flow_tasks"))
         applicants = await session.scalar(
@@ -262,10 +317,52 @@ async def seed_template_backlog(team):
         return applicants
 
 
+def instrument(db):
+    from sqlalchemy import event
+
+    # 每次请求独享可变计数器，避免并发协程之间的 SQL 计数串扰。
+    counter = ContextVar("queries", default=None)
+    by_pid = {}
+
+    @event.listens_for(db.sync_engine, "checkout")
+    def checkout(_, record, proxy):
+        count = counter.get()
+        if count is not None and len(count) > 1:
+            started = time.perf_counter()
+            if count[2] is None:
+                count[2] = started
+            record.info["hold"] = (count, started)
+
+    @event.listens_for(db.sync_engine, "checkin")
+    def checkin(_, record):
+        hold = record.info.pop("hold", None)
+        if hold:
+            count, started = hold
+            count[5] += time.perf_counter() - started
+
+    @event.listens_for(db.sync_engine, "after_cursor_execute")
+    def sql_elapsed(conn, *_):
+        count = counter.get()
+        if count is not None and len(count) > 1:
+            count[4] += time.perf_counter() - count[3]
+
+    @event.listens_for(db.sync_engine, "before_cursor_execute")
+    def sql_count(conn, *_):
+        count = counter.get()
+        if count is not None:
+            count[0] += 1
+            if len(count) > 1:
+                count[3] = time.perf_counter()
+                by_pid[conn.connection.driver_connection.get_server_pid()] = count[1]
+
+    return counter, by_pid
+
+
 async def measure(args, db, probe, t, client, sizes):
-    from sqlalchemy import event, text
-    from office_support import FORM
+    from sqlalchemy import text
     from app.routers.auth import issue_token_pair
+    from app.database import settings
+    from importlib.metadata import version
 
     first = len(t.headers)
     async with t.db() as session:
@@ -286,7 +383,13 @@ async def measure(args, db, probe, t, client, sizes):
         cpu=platform.processor(),
         cores=os.cpu_count(),
         python=platform.python_version(),
+        fastapi=version("fastapi"),
+        pydantic=version("pydantic"),
+        processes=args.processes,
         pool_size=db.pool.size(),
+        pool_total=db.pool.size() * args.processes
+        if settings.worker_pool_size is not None
+        else None,
         seed=args.seed,
         members_requests_pending=sizes,
         projects={},
@@ -299,30 +402,7 @@ async def measure(args, db, probe, t, client, sizes):
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
         print("完成", len(report["runs"]), flush=True)
 
-    # 每次请求独享可变计数器，避免并发协程之间的 SQL 计数串扰。
-    counter = ContextVar("queries", default=None)
-    by_pid = {}
-
-    @event.listens_for(db.sync_engine, "checkout")
-    def checkout(*_):
-        count = counter.get()
-        if count is not None and len(count) > 1 and count[2] is None:
-            count[2] = time.perf_counter()
-
-    @event.listens_for(db.sync_engine, "after_cursor_execute")
-    def sql_elapsed(conn, *_):
-        count = counter.get()
-        if count is not None and len(count) > 1:
-            count[4] += time.perf_counter() - count[3]
-
-    @event.listens_for(db.sync_engine, "before_cursor_execute")
-    def sql_count(conn, *_):
-        count = counter.get()
-        if count is not None:
-            count[0] += 1
-            if len(count) > 1:
-                count[3] = time.perf_counter()
-                by_pid[conn.connection.driver_connection.get_server_pid()] = count[1]
+    counter, _ = instrument(db)
 
     async def project(path, body=None):
         r = await client.request(
@@ -355,136 +435,53 @@ async def measure(args, db, probe, t, client, sizes):
             result[mode] = dict(sql=count[0], ms=round((time.perf_counter() - then) * 1000, 2))
             counter.reset(token)
         report["projects"][i] = result
+    forms = scenarios(args.mixed_backlog)
+    nodes = [
+        dict(name="部门主管", source="manager"),
+        dict(name="综合审批", source="members", members=[t.ids[1]], mode="any"),
+        dict(name="证明审批", source="manager", mode="sequence"),
+        dict(name="用印审批", source="members", members=[t.ids[1]], mode="quorum", quorum=1),
+    ][: len(forms)]
     if args.template:
-        await t.api(
-            4,
-            "/settings/flows/publish",
-            dict(
-                kind="leave",
-                nodes=[dict(key="manager", name="部门主管", source="manager")],
-                expected_revision=0,
-            ),
-        )
+        for form, node in zip(forms, nodes, strict=True):
+            await t.api(
+                4,
+                "/settings/flows/publish",
+                dict(kind=form["kind"], nodes=[dict(key="review", **node)], expected_revision=0),
+            )
+    report["mixed_backlog"] = args.mixed_backlog
     report["template"] = args.template
     report["template_backlog"] = args.template_backlog
     if args.template_backlog:
-        report["backlog_applicants"] = await seed_template_backlog(t)
+        report["backlog_applicants"] = await seed_template_backlog(t, forms)
         inbox = await t.api(1, "/inbox")
         if inbox["total"] != sizes[2] or not all(
-            item["title"] == "部门主管" for item in inbox["items"]
+            item["title"] in {node["name"] for node in nodes} for item in inbox["items"]
         ):
             raise RuntimeError("模板待办数量或来源不符")
     save()
-    for n in args.concurrencies:
-        for length, warm in [(args.warmup_seconds, True), (args.duration_seconds, False)]:
-            if not length:
-                continue
-            stats = {name: [] for name in ("inbox", "draft", "submit", "approve")}
-            if args.template:
-                stats.update(preview=[], detail=[])
-            waits = dict.fromkeys(stats, 0)
-            deadline = time.monotonic() + length
-            locks = []
-            delays = []
-            timings = {name: [] for name in stats}
-            wall_start = time.monotonic()
-            cpu_start = time.process_time()
-
-            async def observe_loop():
-                # 在相同事件循环上观察定时器唤醒推迟量，避免把调度等待误判为数据库锁。
-                while time.monotonic() < deadline:
-                    target = time.monotonic() + 0.05
-                    await asyncio.sleep(0.05)
-                    delays.append(max(0, time.monotonic() - target))
-
-            async def watch():
-                async with probe.connect() as conn:
-                    while time.monotonic() < deadline:
-                        pids = list(
-                            await conn.scalars(
-                                text(
-                                    "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'"
-                                )
-                            )
-                        )
-                        locks.append(len(pids))
-                        for pid in pids:
-                            if by_pid.get(pid) in waits:
-                                waits[by_pid[pid]] += 1
-                        await conn.commit()
-                        await asyncio.sleep(0.25)
-
-            async def request(name, *a, **kw):
-                count = [0, name, None, 0.0, 0.0]
-                token = counter.set(count)
-                then = time.perf_counter()
-                try:
-                    r = await t.api(*a, expect=None, **kw)
-                finally:
-                    counter.reset(token)
-                elapsed = time.perf_counter() - then
-                stats[name].append((elapsed, r.is_success, count[0], r.status_code))
-                if count[2] is not None:
-                    timings[name].append((elapsed, count[2] - then, count[4]))
-                return r.json() if r.is_success else None
-
-            async def worker(actor):
-                while time.monotonic() < deadline:
-                    await request("inbox", 1, "/inbox")
-                    d = await request("draft", actor, "/requests", FORM)
-                    if not d:
-                        continue
-                    data = dict(version=1)
-                    if args.template:
-                        route = await request("preview", actor, f"/requests/{d['id']}/route")
-                        if not route:
-                            continue
-                        data["route_token"] = route["route_token"]
-                    row = await request("submit", actor, f"/requests/{d['id']}/submit", data)
-                    if args.template and row:
-                        row = await request("detail", 1, f"/requests/{d['id']}")
-                    if row:
-                        await request(
-                            "approve",
-                            1,
-                            f"/requests/{row['id']}/decisions",
-                            dict(
-                                version=row["version"],
-                                step_id=row["current_step_id"],
-                                node_task_id=row["node_task_id"],
-                                action="approve",
-                            ),
-                        )
-
-            await asyncio.gather(watch(), observe_loop(), *(worker(first + i) for i in range(n)))
-            if not warm:
-                metrics = {}
-                for name, rows in stats.items():
-                    if not rows:
-                        raise RuntimeError(f"{name} 无样本")
-                    ms, ok, sql, codes = zip(*rows)
-                    metrics[name] = dict(
-                        **summarize(ms, ok),
-                        **request_timings(timings[name]),
-                        timing_samples=len(timings[name]),
-                        mean_sql=round(sum(sql) / len(sql), 2),
-                        observed_lock_waits=waits[name],
-                        statuses={code: codes.count(code) for code in set(codes)},
-                    )
-                report["runs"].append(
-                    dict(
-                        workers=n,
-                        wall_seconds=round(time.monotonic() - wall_start, 2),
-                        app_cpu_seconds=round(time.process_time() - cpu_start, 2),
-                        loop_lag_p95_ms=round(percentile(delays, 0.95) * 1000, 2),
-                        loop_samples=len(delays),
-                        metrics=metrics,
-                        lock_samples=len(locks),
-                        samples_waiting=sum(v > 0 for v in locks),
-                        max_waiting=max(locks, default=0),
-                    )
+    # 父进程释放造数连接。每个子进程拥有自己的事件循环、ASGI 应用及连接池。
+    await db.dispose()
+    await probe.dispose()
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(
+        max_workers=args.processes,
+        mp_context=ctx,
+        initializer=init_process,
+        initargs=(ctx.Barrier(args.processes, timeout=180),),
+    ) as pool:
+        for n in args.concurrencies:
+            jobs = [
+                pool.submit(
+                    run_process, args, t.headers, range(first + i, first + n, args.processes), i
                 )
-                save()
+                for i in range(args.processes)
+            ]
+            run = combine(n, [job.result() for job in jobs])
+            report["runs"].append(run)
+            save()
+            if report["pool_total"] and run["pool_peak"] > report["pool_total"]:
+                raise RuntimeError("观测到应用连接数超过配置上限")
     async with probe.connect() as conn:
         report["unfinished_new_requests"] = await conn.scalar(
             text("SELECT count(*) FROM office_requests WHERE id>100000 AND status!='approved'")
@@ -500,10 +497,38 @@ async def measure(args, db, probe, t, client, sizes):
                 WHERE r.resource_id>100000 AND t.state IN ('pending','claimed')
             """)
             )
+            report["pending_by_kind"] = dict(
+                (
+                    await conn.execute(
+                        text("""
+                SELECT r.kind, count(*) FROM flow_runs r JOIN flow_tasks t ON t.run_id=r.id
+                WHERE t.state IN ('pending','claimed') AND r.resource_id<=100000
+                GROUP BY r.kind
+            """)
+                    )
+                ).all()
+            )
+            report["approved_by_kind"] = dict(
+                (
+                    await conn.execute(
+                        text("""
+                SELECT kind, count(*) FROM office_requests
+                WHERE id>100000 AND status='approved' GROUP BY kind
+            """)
+                    )
+                ).all()
+            )
             report["remaining_inbox"] = (await t.api(1, "/inbox"))["total"]
         save()
         if (
-            report["unfinished_new_requests"]
+            (
+                args.template_backlog
+                and (
+                    report["pending_by_kind"] != {f["kind"]: sizes[2] // len(forms) for f in forms}
+                    or set(report["approved_by_kind"]) != {f["kind"] for f in forms}
+                )
+            )
+            or report["unfinished_new_requests"]
             or report.get("new_active_tasks", 0)
             or (
                 report["active_tasks"] != (sizes[2] if args.template_backlog else 0)
@@ -514,9 +539,195 @@ async def measure(args, db, probe, t, client, sizes):
     return report
 
 
-def main() -> None:
-    import asyncio
+def init_process(barrier):
+    global start_barrier
+    start_barrier = barrier
 
+
+def run_process(args, headers, actors, index):
+    return asyncio.run(process_load(args, headers, actors, index))
+
+
+async def process_load(args, headers, actors, index):
+    from app.database import engine as db
+    from app.main import app
+    from httpx import ASGITransport, AsyncClient
+    from office_support import office_client
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    validate_database_target(db.url.render_as_string(hide_password=True))
+    if db.url != make_url(os.environ["DATABASE_URL"]):
+        raise ValueError("子进程数据库与测试库不同")
+    probe = create_async_engine(db.url) if index == 0 else None
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            api = office_client(client, headers)
+            counters = instrument(db)
+            if args.warmup_seconds:
+                await stage(args, counters, probe, api, actors, args.warmup_seconds)
+            return await stage(args, counters, probe, api, actors, args.duration_seconds)
+    finally:
+        await db.dispose()
+        if probe is not None:
+            await probe.dispose()
+
+
+async def stage(args, counters, probe, api, actors, length):
+    from sqlalchemy import text
+
+    forms = scenarios(args.mixed_backlog)
+    counter, by_pid = counters
+    start_barrier.wait()
+    stats = {name: [] for name in ("inbox", "draft", "submit", "approve")}
+    if args.template:
+        stats.update(preview=[], detail=[])
+    waits = dict.fromkeys(stats, 0)
+    deadline = time.monotonic() + length
+    locks = []
+    connections = []
+    delays = []
+    timings = {name: [] for name in stats}
+    wall_start = time.monotonic()
+    cpu_start = time.process_time()
+
+    async def observe_loop():
+        # 在相同事件循环上观察定时器唤醒推迟量，避免把调度等待误判为数据库锁。
+        while time.monotonic() < deadline:
+            target = time.perf_counter() + 0.05
+            await asyncio.sleep(0.05)
+            delays.append(max(0, time.perf_counter() - target))
+
+    async def watch():
+        async with probe.connect() as conn:
+            while time.monotonic() < deadline:
+                activity = (
+                    await conn.execute(
+                        text("""
+                    SELECT pid, state, wait_event_type FROM pg_stat_activity
+                    WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'
+                """)
+                    )
+                ).all()
+                connections.append(
+                    (
+                        len(activity),
+                        sum(a.state == "active" for a in activity),
+                        sum(a.state == "idle in transaction" for a in activity),
+                    )
+                )
+                pids = [a.pid for a in activity if a.wait_event_type == "Lock"]
+                locks.append(len(pids))
+                for pid in pids:
+                    if by_pid.get(pid) in waits:
+                        waits[by_pid[pid]] += 1
+                await conn.commit()
+                await asyncio.sleep(0.25)
+
+    async def request(name, *a, **kw):
+        count = [0, name, None, 0.0, 0.0, 0.0]
+        token = counter.set(count)
+        then = time.perf_counter()
+        try:
+            r = await api(*a, expect=None, **kw)
+        finally:
+            counter.reset(token)
+        elapsed = time.perf_counter() - then
+        stats[name].append((elapsed, r.is_success, count[0], r.status_code, count[5]))
+        if count[2] is not None:
+            timings[name].append((elapsed, count[2] - then, count[4]))
+        return r.json() if r.is_success else None
+
+    async def worker(actor):
+        index = actor
+        while time.monotonic() < deadline:
+            await request("inbox", 1, "/inbox")
+            d = await request("draft", actor, "/requests", forms[index % len(forms)])
+            index += 1
+            if not d:
+                continue
+            data = dict(version=1)
+            if args.template:
+                route = await request("preview", actor, f"/requests/{d['id']}/route")
+                if not route:
+                    continue
+                data["route_token"] = route["route_token"]
+            row = await request("submit", actor, f"/requests/{d['id']}/submit", data)
+            if args.template and row:
+                row = await request("detail", 1, f"/requests/{d['id']}")
+            if row:
+                await request(
+                    "approve",
+                    1,
+                    f"/requests/{row['id']}/decisions",
+                    dict(
+                        version=row["version"],
+                        step_id=row["current_step_id"],
+                        node_task_id=row["node_task_id"],
+                        action="approve",
+                    ),
+                )
+
+    tasks = [observe_loop(), *(worker(i) for i in actors)]
+    if probe is not None:
+        tasks.append(watch())
+    await asyncio.gather(*tasks)
+    return dict(
+        stats=stats,
+        waits=waits,
+        locks=locks,
+        connections=connections,
+        delays=delays,
+        timings=timings,
+        wall=time.monotonic() - wall_start,
+        cpu=time.process_time() - cpu_start,
+    )
+
+
+def combine(n, parts):
+    # 合并原始样本，不能对各进程的 P95 求平均。
+    stats = {k: [row for p in parts for row in p["stats"][k]] for k in parts[0]["stats"]}
+    timings = {k: [row for p in parts for row in p["timings"][k]] for k in stats}
+    delays = [d for p in parts for d in p["delays"]]
+    locks = [v for p in parts for v in p["locks"]]
+    connections = parts[0]["connections"]
+    if not connections:
+        raise RuntimeError("未采集到数据库活动样本")
+    metrics = {}
+    for name, rows in stats.items():
+        if not rows:
+            raise RuntimeError(f"{name} 无样本")
+        ms, ok, sql, codes, holds = zip(*rows)
+        metrics[name] = dict(
+            **summarize(ms, ok),
+            **request_timings(timings[name]),
+            timing_samples=len(timings[name]),
+            mean_sql=round(sum(sql) / len(sql), 2),
+            connection_hold_p95_ms=round(percentile(holds, 0.95) * 1000, 2),
+            observed_lock_waits=parts[0]["waits"][name] if len(parts) == 1 else None,
+            statuses={code: codes.count(code) for code in set(codes)},
+        )
+
+    return dict(
+        workers=n,
+        connection_samples=len(connections),
+        pool_peak=max(row[0] for row in connections),
+        mean_active=round(sum(row[1] for row in connections) / len(connections), 2),
+        mean_idle_in_transaction=round(sum(row[2] for row in connections) / len(connections), 2),
+        wall_seconds=round(max(p["wall"] for p in parts), 2),
+        app_cpu_seconds=round(sum(p["cpu"] for p in parts), 2),
+        loop_lag_p95_ms=round(percentile(delays, 0.95) * 1000, 2),
+        loop_samples=len(delays),
+        metrics=metrics,
+        lock_samples=len(locks),
+        samples_waiting=sum(v > 0 for v in locks),
+        max_waiting=max(locks, default=0),
+    )
+
+
+def main() -> None:
     try:
         asyncio.run(run(parse_args()))
     except (ValueError, RuntimeError) as exc:
