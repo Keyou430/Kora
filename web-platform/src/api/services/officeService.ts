@@ -5,6 +5,11 @@ import { appendQuery } from "./serviceUtils";
 export type List<T> = { items: T[]; total: number };
 export type Leave = { leave_type: string; start_date: string; end_date: string; reason: string };
 export type Fields = Record<string, string | number>;
+export type Workflow={
+  id:number;version:number;status:string;revision:number;cursor:number;node_task_id?:number|null;
+  nodes:{name:string;action:string;mode:string;return_to?:string|null}[];
+  tasks:{id:number;member_id:number;member_name?:string;mine:boolean;position:number;cycle:number;comment:string;state:string;action:string}[]
+};
 export type OfficeRequest = Partial<Leave> & {
   kind: string;
   reason: string;
@@ -16,6 +21,8 @@ export type OfficeRequest = Partial<Leave> & {
   applicant_name: string;
   previous_id: number | null;
   current_step_id: number | null;
+  workflow?:Workflow|null;
+  node_task_id?:number|null;
   allowed_actions: string[];
   created_at: string;
   submitted_at: string | null;
@@ -30,7 +37,7 @@ export type OfficeRequest = Partial<Leave> & {
   }[];
 };
 export type InboxRow = {
-  source_type: "approval" | "work_item" | "reminder";
+  source_type: "approval" | "work_item" | "reminder" | "flow" | "project" | "report";
   source_id: number;
   title: string;
   at: string;
@@ -44,9 +51,13 @@ export type Message = {
   summary: string;
   created_at: string;
   read_at: string | null;
-  request_id: number;
+  request_id: number|null;
+  href?:string|null;
 };
 export type Blocked = {
+  kind?:string;
+  run_id?:number;
+  node_task_id?: number;
   candidates: { id: number; name: string }[];
   id: number;
   number: string;
@@ -64,7 +75,7 @@ type Items<T>={items:T[]};
 export type Asset={id:number;name:string;available:boolean;can_return:boolean;request_id?:number};
 export type Budget={category:string;budget_cents:number;reserved_cents:number;spent_cents:number;available_cents:number};
 type Clock={id:number;date:string;clock_time:string;action:string;source:string};
-type Ticket=Pick<OfficeRequest,"id"|"fields"|"allowed_actions"|"status">;
+type Ticket={templated?:boolean}&Pick<OfficeRequest,"id"|"fields"|"allowed_actions"|"status">;
 
 export function createOfficeService(client: ApiClient) {
   const get = <T>(path: string) => client.request<T>("/office" + path);
@@ -76,7 +87,7 @@ export function createOfficeService(client: ApiClient) {
       pending.get(signature) ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
     pending.set(signature, key);
     try {
-      const value = await client.request<T>("/office" + path, {
+      const value = await client.request<T>(path.startsWith("/api/")?path:"/office" + path, {
         method,
         body,
         headers: { "Idempotency-Key": key },
@@ -91,6 +102,7 @@ export function createOfficeService(client: ApiClient) {
     }
   }
   return {
+    handover:(project:number,item:number,flow:Workflow,action:string,comment:string)=>write(`/api/projects/${project}/tasks/${item}/actions`,{action,comment,node_task_id:flow.node_task_id,version:flow.version}),
     organizations: () => client.request<OrganizationMembershipListResponse>("/auth/organizations"),
     readAll:()=>write("/messages/read-all",{}),
     search:(q:string)=>get<Items<OfficeRequest>>(appendQuery("/search",{q})),
@@ -110,12 +122,15 @@ export function createOfficeService(client: ApiClient) {
       write<OfficeRequest>("/requests", { kind: "leave", ...form, previous_id }),
     edit: (row: OfficeRequest, form: Leave) =>
       write<OfficeRequest>("/requests/" + row.id, { ...form, version: row.version }, "PATCH"),
-    submit: (row: OfficeRequest) =>
-      write<OfficeRequest>("/requests/" + row.id + "/submit", { version: row.version }),
+    route:(id:number)=>get<{nodes:Workflow["nodes"];route_token:string|null}>("/requests/"+id+"/route"),
+    submit: (row: OfficeRequest,route_token?:string) =>
+      write<OfficeRequest>("/requests/" + row.id + "/submit", { version: row.version,...(route_token?{route_token}:{}) }),
+    execute:(row:OfficeRequest,action:string,comment:string,rating?:number)=>write<OfficeRequest>("/requests/"+row.id+"/actions",{version:row.version,node_task_id:row.node_task_id,action,comment,rating}),
     decide: (row: OfficeRequest, action: string, comment: string) =>
       write<OfficeRequest>("/requests/" + row.id + "/decisions", {
         version: row.version,
         step_id: row.current_step_id,
+        ...(row.node_task_id?{node_task_id:row.node_task_id}:{}),
         action,
         comment,
       }),
@@ -124,9 +139,10 @@ export function createOfficeService(client: ApiClient) {
         "/requests?scope=exceptions&offset=" + offset,
       ),
     reassign: (row: Blocked, reviewer_id: number, reason: string) =>
-      write("/requests/" + row.id + "/reassign", {
+      write(row.run_id && (row.kind==="project"||row.kind==="report")?`/flows/${row.run_id}/reassign`:"/requests/" + row.id + "/reassign", {
         version: row.version,
         step_id: row.step_id,
+        ...(row.node_task_id?{node_task_id:row.node_task_id}:{}),
         reviewer_id,
         reason,
       }),

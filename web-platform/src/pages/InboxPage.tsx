@@ -3,7 +3,7 @@ import type { OfficeService } from "../api/services/officeService";
 import { dateLabel, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback } from "./officeUi";
 
-const labels = { approval: "待审批", work_item: "工作项", reminder: "提醒" };
+const labels = {flow:"待办理",project:"项目交接",report:"报告复核", approval: "待审批", work_item: "工作项", reminder: "提醒" };
 export function InboxPage({
   service,
   compact = false,
@@ -55,13 +55,13 @@ export function InboxPage({
         value.items.map((row) => (
           <div className="hx-row" key={row.source_type + row.source_id}>
             <span className={"hx-tag " + row.source_type}>{labels[row.source_type]}</span>
-            {row.source_type === "approval" ? (
+            {["approval","flow","project","report"].includes(row.source_type) ? (
               <a href={row.href}>{row.title}</a>
             ) : (
               <b>{row.title}</b>
             )}
             <small>{dateLabel(row.at)}</small>
-            {row.source_type === "approval" ? (
+            {["approval","flow","project","report"].includes(row.source_type) ? (
               <a href={row.href}>办理 ›</a>
             ) : (
               row.allowed_actions.includes("complete") && (

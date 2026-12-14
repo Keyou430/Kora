@@ -22,8 +22,8 @@ export function MessagesPage({ service }: { service: OfficeService }) {
           {value.items.map((m) => (
             <div key={m.id} className="hx-row">
               {m.actionable === false ? <span>{m.summary}</span> : (
-                <a href={"/office?requestId=" + m.request_id}>
-                  {m.summary} · #{m.request_id}
+                <a href={m.href??"/office?requestId=" + m.request_id}>
+                  {m.summary}{m.request_id!=null&&" · #"+m.request_id}
                 </a>
               )}
               <small>{dateLabel(m.created_at)}</small>

@@ -14,6 +14,7 @@ import {
 
 import type { OfficeService } from "../api/services/officeService";
 import { Reassignments } from "./Reassignments";
+import { FlowDesigner } from "./FlowDesigner";
 import "./OrganizationPage.css";
 import type { AppRuntime } from "../app/appRuntime";
 
@@ -264,6 +265,19 @@ export function OrganizationPage({
               service={service}
               refresh={refreshStructure}
             />
+          )}
+          {canManage && runtime && (
+            <details className="organization-admin-tools organization-flow-tools" open>
+              <summary>流程模板配置</summary>
+              <FlowDesigner
+                runtime={runtime}
+                units={viewModel.units.filter((unit) => unit.isActive).map(({ id, name }) => ({ id, name }))}
+                positions={viewModel.positions.filter((position) => position.isActive).map(({ id, title }) => ({ id, name: title }))}
+                people={viewModel.people
+                  .filter((person) => person.isActive && person.accountActive && person.memberType === "internal")
+                  .map(({ membershipId, displayName }) => ({ id: membershipId, name: displayName }))}
+              />
+            </details>
           )}
           <section aria-label="组织单元">
             <h2>部门</h2>

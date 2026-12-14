@@ -21,7 +21,7 @@ export function Reassignments({ service }: { service: OfficeService }) {
           {value.items.map((r) => (
             <form
               className="hx-form"
-              key={r.id}
+              key={r.node_task_id ? "flow"+r.node_task_id : r.id}
               onSubmit={(e) => {
                 e.preventDefault();
                 const fields = new FormData(e.currentTarget);

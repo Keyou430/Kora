@@ -1,3 +1,5 @@
+import { FlowProgress } from "./FlowProgress";
+import { submitAfterPreview } from "./flowPreview";
 import { useCallback, useState } from "react";
 import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
@@ -30,7 +32,7 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
           ? await service.edit(draft, form)
           : await service.create(form, original?.id);
         save(row);
-        if (send) await service.submit(row);
+        if (send && !(await submitAfterPreview(service,row)))return;
         window.location.assign("/office?requestId=" + row.id);
       },
       () => setStale(true),
@@ -87,7 +89,7 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
           onChange={(e) => set({ ...form, reason: e.target.value })}
         />
       </label>
-      <p>按自然日申请，审批人由所在公司的主管关系确定。</p>
+      <p>按自然日申请，办理流程由当前公司的配置确定。</p>
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {draft && <a href={"/office?requestId=" + draft.id}>查看已保存草稿</a>}
       <div className="hx-actions">
@@ -143,8 +145,8 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
         {["repair","asset","expense","attendance"].includes(r.kind)&&<a href={"/services?tab="+r.kind}>查看业务台账 ›</a>}
       </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
-      <h3>审批记录</h3>
-      {r.steps.map((s) => (
+      {r.workflow?<FlowProgress row={r} service={service} reload={reload}/>:<h3>审批记录</h3>}
+      {!r.workflow&&r.steps.map((s) => (
         <div className="hx-step" key={s.id}>
           <b>
             {s.step_order}　{s.reviewer_name} · {states[s.status]}

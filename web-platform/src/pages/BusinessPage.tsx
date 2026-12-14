@@ -1,3 +1,4 @@
+import { submitAfterPreview } from "./flowPreview";
 import { useCallback, useState, type FormEvent } from "react";
 import type { Fields, OfficeRequest, OfficeService } from "../api/services/officeService";
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
@@ -81,7 +82,7 @@ export function BusinessForm({
           ? await service.editBusiness(draft, reason, input)
           : await service.createBusiness(kind, reason, input, original?.id);
         setDraft(row);
-        if (send) await service.submit(row);
+        if (send && !(await submitAfterPreview(service,row))) return;
         window.location.assign("/office?requestId=" + row.id);
       },
       () => setStale(true),
@@ -364,6 +365,7 @@ function Records({ service, admin, tab }: Props & { tab: Tab }) {
               评价　{t.fields.rating} 星　{t.fields.rating_comment}
             </p>
           )}
+          {t.templated && <a href={"/office?requestId="+t.id}>查看办理进度</a>}
           {t.allowed_actions.map((action) => (
             <form
               className="hx-actions"
