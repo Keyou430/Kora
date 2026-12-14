@@ -9,11 +9,52 @@ from app.database import get_db
 from app.models.office import OfficeSetting
 from app.services.audit import record_audit
 from app.services.office_settings import approval_levels
+from app.services import office_flow as flows
+from app.schemas.office_flow import Kind, Preview, Template, Scope
 
 router = APIRouter(prefix="/api/office/settings", tags=["Office Settings"])
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 ReadContext = Annotated[OrganizationContext, Depends(require_permission("org:read"))]
 AdminContext = Annotated[OrganizationContext, Depends(require_permission("org:admin"))]
+
+
+@router.get("/flows")
+async def list_flows(db: DbSession, context: AdminContext, kind: Kind, unit_id: int = 0):
+    rows = await flows.versions(db, context.organization_id, kind, unit_id)
+    return {
+        "revision": rows[0].revision if rows else 0,
+        "draft": next((flows.public(t) for t in rows if not t.revision), None),
+        "history": [flows.public(t) for t in rows if t.revision],
+    }
+
+
+@router.post("/flows/draft")
+async def save_draft(data: Template, db: DbSession, context: AdminContext):
+    return await flows.save(db, context, data, "draft")
+
+
+@router.post("/flows/publish")
+async def publish(data: Template, db: DbSession, context: AdminContext):
+    return await flows.save(db, context, data, "published")
+
+
+@router.post("/flows/disable")
+async def disable(data: Scope, db: DbSession, context: AdminContext):
+    return await flows.save(db, context, data, "disabled")
+
+
+@router.post("/flows/preview")
+async def preview(data: Preview, db: DbSession, context: AdminContext):
+    org = context.organization_id
+    await flows.validate_definition(db, org, data)
+    unit = await flows.unit_of(db, org, data.applicant_id)
+    if data.unit_id and data.unit_id != unit:
+        flows.invalid("发起人不属于模板部门")
+    return {
+        "nodes": await flows.resolve(
+            db, org, data.kind, data.applicant_id, unit, data.amount_cents, data.nodes
+        )
+    }
 
 
 class ApprovalSettings(BaseModel):

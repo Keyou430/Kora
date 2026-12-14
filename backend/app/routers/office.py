@@ -11,11 +11,11 @@ from app.schemas.office import (
     EditInput,
     BusinessInput,
     BusinessEditInput,
-    Version,
     RequestView,
 )
 from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
+from app.schemas.office_flow import Submit
 from app.schemas.office import DecisionInput, ReassignInput
 from app.services import office_reassignment
 from app.services.office_inbox import InboxPage, InboxQuery, list_inbox
@@ -46,8 +46,16 @@ async def detail(request_id: int, db: DB, ctx: Apply):
     return (await requests.views(db, ctx, [row]))[0]
 
 
+@router.get("/requests/{request_id}/route")
+async def route_preview(request_id:int,db:DB,ctx:Apply):
+    row,_=await requests.load(db,ctx,request_id)
+    if row.applicant_id!=ctx.membership.id or row.status!="draft":raise HTTPException(404,"找不到草稿")
+    route=await requests.route_for(db,row)
+    if not route:return {"nodes":[],"route_token":None}
+    return {"route_token":route["route_token"],"nodes":[{"name":n["name"],"action":n["action"],"mode":n["mode"]} for n in route["nodes"]]}
+
 @router.post("/requests/{request_id}/submit", response_model=RequestView)
-async def submit(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
+async def submit(request_id: int, data: Submit, db: DB, ctx: Apply, key: Key):
     return await requests.submit(db, ctx, request_id, data, key)
 
 

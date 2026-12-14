@@ -19,6 +19,7 @@ from app.models import (
 from app.schemas.office import RequestView, BusinessInput
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
+from app.services.office_flow import chosen
 from app.services.office_commands import begin, finish, notify
 from app.models.office_business import BusinessDetail, OfficeBudget, OfficeAsset, AssetAssignment
 
@@ -247,6 +248,10 @@ async def draft(db, ctx, data, key, request_id=None):
     return await complete(db, ctx, row, cmd)
 
 
+async def route_for(db,row):
+    business=await db.scalar(select(BusinessDetail).filter_by(organization_id=row.organization_id,request_id=row.id))
+    return await chosen(db,row.organization_id,row.kind,row.applicant_id,business.fields.get("amount_cents",0) if business else 0)
+
 async def submit(db, ctx, request_id, data, key):
     cmd = await begin(db, ctx, "submit", request_id, data, key)
     if cmd.result:
@@ -266,7 +271,10 @@ async def submit(db, ctx, request_id, data, key):
     ):
         raise HTTPException(422, "请填写申请事由")
 
-    chain = await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id))
+    route=await route_for(db,row)
+    if data.route_token!=(route["route_token"] if route else None):
+        raise HTTPException(409,"流程已变更，请重新预览后提交",headers={"X-Office-Conflict":"configuration"})
+    chain=([n["actors"][0] for n in route["nodes"] if n["action"]=="approve"] if route else await resolve_chain(db, ctx, await approval_levels(db, ctx.organization_id)))
     business = await db.scalar(
         select(BusinessDetail).filter_by(organization_id=ctx.organization_id, request_id=row.id)
     )
