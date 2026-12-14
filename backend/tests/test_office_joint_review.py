@@ -80,6 +80,54 @@ async def test_joint_vote_same_key_replay_and_budget(team):
     assert ledger["spent_cents"] == 100 and ledger["reserved_cents"] == 0
 
 
+async def test_backlog_rechecks_each_distinct_route_and_revokes_all_old_tasks(team):
+    from sqlalchemy import event, select, update
+    from app.models import OrganizationPlacement
+    from app.models.office_flow import FlowRun, FlowTask
+    from app.services.flow_actions import disqualified
+
+    # 同一模板的条件路径会让不同节点占据同一位置，避免按位置误合并。
+    await team.api(4, "/business/budgets", dict(category="测试", budget_cents=5000))
+    await publish(
+        team,
+        [
+            node("fixed", [team.ids[1]], min_cents=200),
+            node("manager"),
+        ],
+        "expense",
+    )
+    for amount in (100, 100, 200):
+        form = dict(
+            kind="expense", reason="报销", fields=dict(category="测试", amount_cents=amount)
+        )
+        draft = await team.api(0, "/requests", form, expect=201)
+        path = f"/requests/{draft['id']}"
+        route = await team.api(0, path + "/route")
+        await team.api(0, path + "/submit", dict(version=1, route_token=route["route_token"]))
+    assert (await team.api(1, "/inbox"))["total"] == 3
+
+    async with team.db() as db:
+        expected = list(await db.scalars(select(FlowTask.id).order_by(FlowTask.id).limit(2)))
+        await db.execute(
+            update(OrganizationPlacement)
+            .where(OrganizationPlacement.membership_id == team.ids[0])
+            .values(manager_membership_id=team.ids[3])
+        )
+        await db.commit()
+        loaded = []
+
+        def record_load(session, obj):
+            if isinstance(obj, FlowRun):
+                loaded.append(obj.id)
+
+        event.listen(db.sync_session, "loaded_as_persistent", record_load)
+        assert sorted(await disqualified(db, team.org, team.ids[1])) == expected
+        assert len(loaded) <= 2
+    inbox = await team.api(1, "/inbox")
+    assert inbox["total"] == 1
+    assert inbox["items"][0]["title"] == "fixed"
+
+
 async def test_invalid_manager_reassign_in_template(team):
     from app.models import OrganizationPlacement as P
     from sqlalchemy import update

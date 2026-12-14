@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from fastapi import HTTPException
-from sqlalchemy import select, update, func
+from sqlalchemy import String, cast, select, update, func
 from app.models import OfficeMessage, OrganizationPlacement
 from app.models.office_flow import FlowRun, FlowTask
 from app.schemas.office_flow import FlowNode
@@ -15,17 +15,35 @@ ACTIVE = ("pending", "claimed")
 
 async def disqualified(db, org, mid):
     """岗位或主管变更后，在管理员处理异常前就收回旧人对待办的读取权。"""
-    rows = await db.execute(
-        select(FlowTask, FlowRun)
-        .join(FlowRun, FlowRun.id == FlowTask.run_id)
-        .where(
-            FlowTask.organization_id == org,
-            FlowRun.organization_id == org,
-            FlowTask.member_id == mid,
-            FlowTask.state.in_(ACTIVE),
+    # 只合并同一申请人、同一模板和完全相同的选路快照。条件分支下位置相同的
+    # 节点可能来自不同角色，不能仅凭位置合并。每次查询仍实时校验人员资格。
+    t, r = FlowTask, FlowRun
+    groups = (
+        select(
+            func.min(t.id).label("sample_id"),
+            func.aggregate_strings(cast(t.id, String), ",").label("ids"),
         )
+        .join(r, r.id == t.run_id)
+        .where(
+            t.organization_id == org,
+            r.organization_id == org,
+            t.member_id == mid,
+            t.state.in_(ACTIVE),
+        )
+        .group_by(r.template_id, r.kind, r.applicant_id, t.position, cast(r.nodes, String))
+        .subquery()
     )
-    return await invalid_tasks(db, org, rows.all())
+    rows = (
+        await db.execute(
+            select(t, r, groups.c.ids)
+            .join(r, r.id == t.run_id)
+            .join(groups, groups.c.sample_id == t.id)
+        )
+    ).all()
+    invalid = set(await invalid_tasks(db, org, [(task, run) for task, run, _ in rows]))
+    return [
+        int(task_id) for task, _, ids in rows if task.id in invalid for task_id in ids.split(",")
+    ]
 
 
 async def invalid_tasks(db, org, pairs):
