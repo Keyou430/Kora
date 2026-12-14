@@ -340,3 +340,19 @@ describe("WorkspaceTools", () => {
     );
   });
 });
+
+it("提醒必须同时填写标题和时间，提交时使用标准时间", async () => {
+  const { services } = setup({}, "calendar");
+  const submit = await screen.findByRole("button", { name: "创建提醒" });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("提醒事项"), { target: { value: " 复盘提醒 " } });
+  expect(submit).toBeDisabled();
+  const time = "2027-01-01T12:00";
+  fireEvent.change(screen.getByLabelText("提醒时间"), { target: { value: time } });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await waitFor(() => expect(services.reminders.createReminder).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "复盘提醒", due_date: new Date(time).toISOString() }),
+  ));
+  await waitFor(() => expect(submit).toBeDisabled());
+});

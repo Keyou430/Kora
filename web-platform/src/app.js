@@ -5581,7 +5581,11 @@ const assetViews = {
 function getPortalAssetCollectionItems(collection) {
   if (!assetViews[collection]) return []
   const items = Array.isArray(state[collection]) ? state[collection] : []
-  // 旧门户可能只返回服务名称。先按原始位置补齐编号，筛选和详情使用同一个编号。
+  // 旧门户可能只返回标题。先按原始位置补齐编号，筛选和详情使用同一个编号。
+  if (collection === "news") {
+    const news = items.length ? items : portalNewsItems
+    return news.map((item, index) => normalizeNews(item, index))
+  }
   return collection === "services"
     ? items.map((item, index) => normalizeService(item, index))
     : items
@@ -5745,10 +5749,10 @@ function normalizeNotice(item, index = 0) {
 }
 
 function normalizeNews(item, index = 0) {
-  if (!item)
+  if (!item || typeof item === "string")
     return {
       id: index + 1,
-      title: "",
+      title: item || "",
       source: "资讯中心",
       category: "资讯",
       body: "",
@@ -6977,9 +6981,7 @@ function renderPortalNews() {
   if (!container) return
   const subscribed = new Set(state.newsSubscriptions)
   const sourceLabelById = allNewsSourcesById
-  const news = (state.news.length ? state.news : portalNewsItems).map(
-    (item, index) => normalizeNews(item, index),
-  )
+  const news = getPortalAssetCollectionItems("news")
   const items = news.filter(
     (item) =>
       !subscribed.size ||
@@ -7000,8 +7002,7 @@ function renderNewsSubModal() {
   const grid = $("#newsSubGrid")
   if (!grid) return
   const subs = new Set(state.newsSubscriptions)
-  const dynamicSources = (state.news || [])
-    .map((item, index) => normalizeNews(item, index))
+  const dynamicSources = getPortalAssetCollectionItems("news")
     .map((item) => item.source)
     .filter(Boolean)
   const sources = [
@@ -11737,8 +11738,15 @@ bindAiWorkbench()
 bindEmbeds()
 renderCustomWebsiteNavigation()
 renderCustomWebsiteViews()
-// 页面先完成绑定，身份恢复后再并行加载各模块，避免等待网络时无法操作。
-async function refreshAuthenticatedViews() {
+updateMonthTitles()
+setView(window.location.hash.replace("#", "") || state.activeView, {
+  isInit: true,
+})
+bindCockpitEvents()
+bindToasts()
+
+// 先注册交互，再等待身份恢复。并行请求中的失败会得到统一提示。
+try {
   await _initAuthReady
   await Promise.all([
     fetchPortalBootstrap(),
@@ -11746,12 +11754,6 @@ async function refreshAuthenticatedViews() {
     fetchChatSessionsFromBackend(),
     fetchKnowledgeMappings(),
   ])
+} catch {
+  reportActionFailure()
 }
-
-refreshAuthenticatedViews().catch(reportActionFailure)
-updateMonthTitles()
-setView(window.location.hash.replace("#", "") || state.activeView, {
-  isInit: true,
-})
-bindCockpitEvents()
-bindToasts()

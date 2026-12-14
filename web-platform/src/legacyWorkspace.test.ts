@@ -5,7 +5,7 @@ const getLegacyBootstrap = vi.fn(async () => ({
   portal: {
     systems: { items: [{ code: "office", name: "办公系统", category: "办公行政类" }] },
     services: { items: ["行政申请", "日程预约"] },
-    news: { items: ["首条资讯", "部门动态"] },
+    news: { items: ["首条资讯", { id: 49, title: "部门动态", body: "周报", source: "部门周刊" }] },
     preferences: { system_layouts: { "办公行政类": [{ code: "office", x: 0, y: 0 }] } },
   },
 }));
@@ -122,6 +122,13 @@ test("门户切换分组与服务后保留正确的服务编号", async () => {
   click('[data-category="办公行政类"]');
   expect(el("#systemGrid").textContent).toContain("办公系统");
   click("#systemGrid .system-card");
+  click("#portal-personal .card:nth-child(2) .card-link");
+  expect(el("#newsSubGrid").textContent).toContain("部门周刊");
+  click("[data-close-news-sub]");
+  click('[data-open-asset="news:49"]');
+  expect(el("#newsDetail").textContent).toContain("周报");
+  click('[data-open-asset="news:1"]');
+  expect(el("#newsDetail").textContent).toContain("首条资讯");
   click('[data-open-asset-center="services"]');
   click('[data-service-category="服务分类"]');
   const button = el('[data-open-asset="services:service-2"]');
@@ -130,16 +137,31 @@ test("门户切换分组与服务后保留正确的服务编号", async () => {
   expect(el("#servicesDetail").textContent).toContain("日程预约");
 });
 
+test("新会话创建失败时不添加附件或资料，不误报成功", async () => {
+  const target = el("#chatInput");
+  const file = new File(["内容"], "申请附件.txt");
+  createSession.mockRejectedValueOnce(new Error("会话创建失败"));
+  const drop = (files: File[]) => target.dispatchEvent(Object.assign(new Event("drop"), {
+    dataTransfer: { files, getData: () => JSON.stringify({ name: "未添加的资料", ref: "12" }) },
+  }));
+  drop([file]);
+  drop([]);
+  await vi.waitFor(() => expect(el("#toast").textContent).toContain("会话创建失败"));
+  expect(prepareAttachment).not.toHaveBeenCalled();
+  expect(el("#contextChipsWrap").textContent).not.toContain("未添加的资料");
+});
+
 test("首次拖入两个知识项共用同一会话，重复项不重复显示", async () => {
   function drop(name: string) {
     const dataTransfer = { files: [], getData: () => JSON.stringify({ kind: "kb", name, ref: name }) };
     el("#chatInput").dispatchEvent(Object.assign(new Event("drop", { cancelable: true }), { dataTransfer }));
   }
+  const before = createSession.mock.calls.length;
   drop("会议手册");
   drop("审批指南");
   await vi.waitFor(() => expect(el("#contextChipsWrap").textContent).toContain("审批指南"));
   drop("会议手册");
-  expect(createSession).toHaveBeenCalledOnce();
+  expect(createSession).toHaveBeenCalledTimes(before + 1);
   expect(el("#contextChipsWrap").textContent?.match(/会议手册/g)).toHaveLength(1);
 });
 

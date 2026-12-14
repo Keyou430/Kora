@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { OrganizationService } from "../api/services/organizationService";
 import { OrganizationPage } from "./OrganizationPage";
+import type { AppRuntime } from "../app/appRuntime";
 import type { OfficeService } from "../api/services/officeService";
 
 it("reassigns only from exception metadata", async () => {
@@ -252,4 +253,21 @@ describe("OrganizationPage", () => {
       within(screen.getByLabelText("组织职位")).getByText("产品经理", { selector: "strong" }),
     ).toBeInTheDocument();
   });
+});
+
+it("入职时仅允许选择有可用职位的部门", async () => {
+  const runtime = {
+    services: { audit: { listAuditEvents: vi.fn().mockResolvedValue({ items: [] }) } },
+    auth: { client: { request: vi.fn().mockResolvedValue({ approval_levels: 1 }) } },
+  } as unknown as AppRuntime;
+  render(<OrganizationPage service={createService()} cache={createCache()}
+    organizationId={7} canManage runtime={runtime} />);
+  const form = within(await screen.findByRole("region", { name: "新员工入职" }));
+  const submit = form.getByRole("button", { name: "创建并加入组织" });
+  const user = userEvent.setup();
+  await user.selectOptions(form.getByLabelText("部门"), "1");
+  expect(submit).toBeDisabled();
+  await user.selectOptions(form.getByLabelText("部门"), "2");
+  expect(form.getByLabelText("职位")).toHaveValue("8");
+  expect(submit).toBeEnabled();
 });
