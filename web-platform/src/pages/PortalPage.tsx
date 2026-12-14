@@ -108,7 +108,7 @@ function mapPortal(data: EnterprisePortalResponse): PortalViewModel {
         };
       }),
     slogan: readString(company.slogan, "Enterprise Workspace"),
-    todos: readArray(data.todos).slice(0, 5).map(mapTodo),
+    todos: readArray(data.todos).slice(0, 5).map((value, index) => mapTodo(value, index)),
   };
 }
 

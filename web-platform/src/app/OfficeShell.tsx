@@ -51,7 +51,7 @@ export function OfficeShell({ runtime, route, reviewId }: Props) {
             <input required name="pass" type="password" autoComplete="current-password" />
           </label>
           {cmd.error && <p role="alert">登录失败，请检查账号、密码或网络状态。</p>}
-          <button className="hx-primary" disabled={cmd.pending}>
+          <button type="submit" className="hx-primary" disabled={cmd.pending}>
             登录
           </button>
         </form>

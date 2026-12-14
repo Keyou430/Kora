@@ -106,12 +106,12 @@ function mapPerson(value: unknown, index: number): PersonRow {
 function mapOrganization(response: OrganizationStructureResponse): OrganizationViewModel {
   return {
     organizationId: readNumber(response.organization_id),
-    people: readArray(response.people).map(mapPerson),
+    people: readArray(response.people).map((value, index) => mapPerson(value, index)),
     placements: readArray(response.placements),
     placementsCount: readArray(response.placements).length,
-    positions: readArray(response.positions).map(mapPosition),
+    positions: readArray(response.positions).map((value, index) => mapPosition(value, index)),
     revision: readNumber(response.revision),
-    units: readArray(response.units).map(mapUnit),
+    units: readArray(response.units).map((value, index) => mapUnit(value, index)),
   };
 }
 
@@ -785,7 +785,7 @@ function StructureForms({
             defaultValue={unit?.code}
           />
         </label>
-        <button disabled={pending || !units.length}>{unit ? "保存部门" : "新建部门"}</button>
+        <button type="submit" disabled={pending || !units.length}>{unit ? "保存部门" : "新建部门"}</button>
       </form>
       <form
         key={"position" + positionId}
@@ -836,7 +836,7 @@ function StructureForms({
             defaultValue={position?.level === "未分级" ? "" : position?.level}
           />
         </label>
-        <button disabled={pending || !units.length}>{position ? "保存职位" : "新建职位"}</button>
+        <button type="submit" disabled={pending || !units.length}>{position ? "保存职位" : "新建职位"}</button>
       </form>
     </section>
   );
@@ -1140,7 +1140,7 @@ function MemberEnrollment({
               ))}
           </select>
         </label>
-        <button className="hx-primary" disabled={pending || !units.length || !positions.length}>
+        <button type="submit" className="hx-primary" disabled={pending || !units.length || !positions.length}>
           {pending ? "正在创建" : "创建并加入组织"}
         </button>
         {message && <p role="status">{message}</p>}

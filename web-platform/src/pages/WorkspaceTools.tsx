@@ -452,7 +452,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
-              <button className="hx-primary" disabled={busy || !name.trim()}>
+              <button type="submit" className="hx-primary" disabled={busy || !name.trim()}>
                 创建项目
               </button>
             </form>
@@ -565,7 +565,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                   onChange={(e) => setTaskDue(e.target.value)}
                 />
               </label>
-              <button className="hx-primary" disabled={busy || !title.trim()}>
+              <button type="submit" className="hx-primary" disabled={busy || !title.trim()}>
                 {projectId && handovers.fixed ? "发起项目交接" : "创建并指派"}
               </button>
             </form>
@@ -606,7 +606,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
               提醒时间
               <input type="datetime-local" value={body} onChange={(e) => setBody(e.target.value)} />
             </label>
-            <button className="hx-primary" disabled={busy || !title.trim() || !body}>
+            <button type="submit" className="hx-primary" disabled={busy || !title.trim() || !body}>
               创建提醒
             </button>
           </form>

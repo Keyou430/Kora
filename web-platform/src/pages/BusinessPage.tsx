@@ -156,10 +156,10 @@ export function BusinessForm({
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {draft && <a href={"/office?requestId=" + draft.id}>查看已保存草稿</a>}
       <div className="hx-actions">
-        <button value="save" disabled={cmd.pending || stale}>
+        <button type="submit" value="save" disabled={cmd.pending || stale}>
           保存草稿
         </button>
-        <button className="hx-primary" value="send" disabled={cmd.pending || stale}>
+        <button type="submit" className="hx-primary" value="send" disabled={cmd.pending || stale}>
           提交申请
         </button>
       </div>
@@ -268,7 +268,7 @@ function Records({ service, admin, tab }: Props & { tab: Tab }) {
                 aria-label="资产名称"
                 placeholder="资产名称与编号"
               />
-              <button disabled={disabled}>登记资产</button>
+              <button type="submit" disabled={disabled}>登记资产</button>
             </form>
           )}
           {!value.assets.length && <p>暂无已登记资产</p>}
@@ -329,7 +329,7 @@ function Records({ service, admin, tab }: Props & { tab: Tab }) {
                   aria-label="预算总额"
                   placeholder="预算总额（元）"
                 />
-                <button disabled={disabled}>设置预算</button>
+                <button type="submit" disabled={disabled}>设置预算</button>
               </form>
             </>
           ) : (
@@ -413,7 +413,7 @@ function Records({ service, admin, tab }: Props & { tab: Tab }) {
                   <input name="comment" aria-label="评价" placeholder="补充评价" maxLength={500} />
                 </>
               )}
-              <button disabled={disabled}>
+              <button type="submit" disabled={disabled}>
                 {action === "dispatch" ? "派工" : action === "complete" ? "完成维修" : "提交评价"}
               </button>
             </form>

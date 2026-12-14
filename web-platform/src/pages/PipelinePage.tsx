@@ -268,7 +268,7 @@ export function PipelinePage({
         ? Promise.resolve(cached)
         : service
             .listTasks({ limit: 20 })
-            .then((result) => readArray(result.items).map(mapTask));
+            .then((result) => readArray(result.items).map((value, index) => mapTask(value, index)));
       const [nextTasks, decisionResponse] = await Promise.all([
         tasksPromise,
         service.listDecisions(),
@@ -279,7 +279,7 @@ export function PipelinePage({
         nextTasks.length > 0
           ? mapTask(await service.getTask(nextTasks[0].id), 0)
           : null;
-      const nextDecisions = readArray(decisionResponse.items).map(mapDecision);
+      const nextDecisions = readArray(decisionResponse.items).map((value, index) => mapDecision(value, index));
 
       setTasks(nextTasks);
       setSelectedTask(nextSelected);

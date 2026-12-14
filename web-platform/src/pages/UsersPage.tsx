@@ -50,7 +50,7 @@ function mapUsers(response: UserListResponse): UsersViewModel {
     page: readNumber(response.page, 1),
     pageSize: readNumber(response.page_size, 20),
     total: readNumber(response.total, readArray(response.items).length),
-    users: readArray(response.items).map(mapUser),
+    users: readArray(response.items).map((value, index) => mapUser(value, index)),
   };
 }
 

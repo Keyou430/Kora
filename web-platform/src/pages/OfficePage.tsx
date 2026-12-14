@@ -100,7 +100,7 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
         >
           保存草稿
         </button>
-        <button className="hx-primary" disabled={stale || cmd.pending || !form.reason.trim()}>
+        <button type="submit" className="hx-primary" disabled={stale || cmd.pending || !form.reason.trim()}>
           提交申请
         </button>
       </div>

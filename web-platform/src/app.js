@@ -1,3 +1,4 @@
+import { queryAll as $$ } from "./app/legacyDom"
 import { createAiMobileOverlayController } from "./app/aiMobileOverlay.js"
 import { installAppShellScale } from "./app/appShellScale.js"
 import { isCockpitDecisionDemoMode } from "./app/cockpitDecisionDemoMode.js"
@@ -731,8 +732,8 @@ window.addEventListener("agent-platform:session-cleared", function () {
 
 // ── Reset all user-specific state fields to defaults ──────────────
 function _resetUserState() {
-  state.tasks = defaultTasks.map((t) => Object.assign({}, t))
-  state.events = defaultEvents.map((e) => Object.assign({}, e))
+  state.tasks = []
+  state.events = []
   state.pendingDeletes = new Set()
   state.embedUrls = Object.assign({}, defaultEmbedUrls)
   state.customWebsites = []
@@ -1186,8 +1187,6 @@ var _pageLoadUserId = null
 try {
   _pageLoadUserId = window.localStorage.getItem(lastUserIdKey)
 } catch (e) {}
-const defaultTasks = []
-const defaultEvents = []
 function getInitialTasks() {
   try {
     // Prefer user-scoped key (defence-in-depth against cross-user leaks)
@@ -1214,7 +1213,7 @@ function getInitialTasks() {
   } catch (error) {
     window.localStorage.removeItem(taskStorageKey)
   }
-  return defaultTasks.map((task) => Object.assign({}, task))
+  return []
 }
 
 function getInitialEvents() {
@@ -1231,7 +1230,7 @@ function getInitialEvents() {
   } catch (error) {
     window.localStorage.removeItem(eventStorageKey)
   }
-  return defaultEvents.map((event) => Object.assign({}, event))
+  return []
 }
 
 function getInitialEmbedUrls() {
@@ -1972,7 +1971,6 @@ const state = {
 const icon = (id, extra = "") =>
   `<svg class="icon ${extra}"><use href="#${id}"></use></svg>`
 const $ = (selector) => document.querySelector(selector)
-const $$ = (selector) => [...document.querySelectorAll(selector)]
 const moduleSidebar = $("#moduleSidebar")
 const sidebarToggle = $("#sidebarToggle")
 const sidebarResizer = $("#sidebarResizer")
@@ -1986,6 +1984,11 @@ window.App.aiMobileOverlay = createAiMobileOverlayController({
 window.addEventListener("resize", () => {
   window.App.aiMobileOverlay.render()
 })
+
+// 事件监听器不会等待 Promise，未被业务层处理的异常只给出通用提示。
+function reportActionFailure() {
+  showToast("操作未完成，请刷新后重试")
+}
 
 function showToast(message) {
   const toast = $("#toast")
@@ -2126,13 +2129,13 @@ function renderAdminUsers() {
   // Bind role edit buttons
   $$("#adminUserTableBody [data-admin-roles]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      openAdminKbAuthModal(parseInt(btn.dataset.adminRoles))
+      openAdminKbAuthModal(Number.parseInt(btn.dataset.adminRoles, 10)).catch(reportActionFailure)
     })
   })
   // Bind toggle buttons
   $$("#adminUserTableBody [data-admin-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      toggleAdminUserActive(parseInt(btn.dataset.adminToggle))
+      toggleAdminUserActive(Number.parseInt(btn.dataset.adminToggle, 10)).catch(reportActionFailure)
     })
   })
   // Bind reset-password buttons
@@ -2143,7 +2146,7 @@ function renderAdminUsers() {
   })
   $$("#adminUserTableBody [data-admin-delete]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      deleteAdminUser(parseInt(btn.dataset.adminDelete))
+      deleteAdminUser(Number.parseInt(btn.dataset.adminDelete, 10)).catch(reportActionFailure)
     })
   })
 
@@ -2260,7 +2263,7 @@ async function createAdminUser(event) {
     await usersService.createUser(payload)
     closeAdminUserModal()
     showToast("账号已创建")
-    fetchAdminUsers()
+    await fetchAdminUsers()
   } catch (e) {
     showToast(e.message || "创建失败")
   }
@@ -2277,7 +2280,7 @@ async function toggleAdminUserActive(userId) {
     var usersService = requireAppRuntimeService("users", "updateUser")
     await usersService.updateUser(userId, { is_active: newActive })
     showToast("账号已" + actionLabel)
-    fetchAdminUsers()
+    await fetchAdminUsers()
   } catch (e) {
     showToast(e.message || "操作失败")
   }
@@ -2298,7 +2301,7 @@ async function deleteAdminUser(userId) {
     var usersService = requireAppRuntimeService("users", "deleteUser")
     await usersService.deleteUser(userId)
     showToast("账号已删除")
-    fetchAdminUsers()
+    await fetchAdminUsers()
   } catch (e) {
     showToast(e.message || "删除失败")
   }
@@ -2324,7 +2327,7 @@ async function openAdminKbAuthModal(userId) {
         permGroups[resource].push(p)
       })
       var permSummary = Object.keys(permGroups)
-        .sort()
+        .sort((a, b) => a.localeCompare(b))
         .map(
           (res) =>
             '<span class="role-perm-tag">' +
@@ -2399,7 +2402,7 @@ function openAdminResetPwdModal(userId) {
 
   // Confirm button handler
   $("#adminResetPwdConfirmBtn").onclick = () => {
-    resetAdminPassword()
+    resetAdminPassword().catch(reportActionFailure)
   }
 
   // Copy button handler
@@ -2477,9 +2480,8 @@ async function saveAdminKbAuth() {
     await usersService.assignRoles(_adminKbUserId, { role_codes: checked })
     closeAdminKbAuthModal()
     showToast("角色已更新")
-    fetchAdminUsers().then(() => {
-      renderAdminRoles()
-    })
+    await fetchAdminUsers()
+    renderAdminRoles()
   } catch (e) {
     showToast(e.message || "授权失败")
   }
@@ -2508,17 +2510,17 @@ function switchAdminSubTab(tab) {
     )
   })
   if (tab === "users") {
-    fetchAdminUsers()
+    fetchAdminUsers().catch(reportActionFailure)
   } else if (tab === "audit") {
-    fetchAdminAudit()
+    fetchAdminAudit().catch(reportActionFailure)
   } else if (tab === "aiquery") {
-    fetchAdminAIQueries()
+    fetchAdminAIQueries().catch(reportActionFailure)
   } else if (tab === "sessions") {
-    fetchAdminSessions()
+    fetchAdminSessions().catch(reportActionFailure)
   } else if (tab === "anomalies") {
-    fetchAdminAnomalies()
+    fetchAdminAnomalies().catch(reportActionFailure)
   } else if (tab === "news") {
-    fetchAdminNews()
+    fetchAdminNews().catch(reportActionFailure)
   }
 }
 
@@ -2593,12 +2595,12 @@ function renderAdminAudit(data) {
 function adminAuditPrev() {
   if (_adminAuditPage > 1) {
     _adminAuditPage--
-    fetchAdminAudit()
+    fetchAdminAudit().catch(reportActionFailure)
   }
 }
 function adminAuditNext() {
   _adminAuditPage++
-  fetchAdminAudit()
+  fetchAdminAudit().catch(reportActionFailure)
 }
 
 // ── AI Query logs ──────────────────────────────────────────
@@ -2679,12 +2681,12 @@ function renderAdminAIQueries(data) {
 function adminAIQueryPrev() {
   if (_adminAIQueryPage > 1) {
     _adminAIQueryPage--
-    fetchAdminAIQueries()
+    fetchAdminAIQueries().catch(reportActionFailure)
   }
 }
 function adminAIQueryNext() {
   _adminAIQueryPage++
-  fetchAdminAIQueries()
+  fetchAdminAIQueries().catch(reportActionFailure)
 }
 
 // ── Session management ──────────────────────────────────────
@@ -2760,7 +2762,7 @@ async function revokeAdminSession(sessionId) {
   try {
     await apiJson("/__frontend_missing_contract__/admin/sessions/" + sessionId, { method: "DELETE" })
     showToast("会话已撤销")
-    fetchAdminSessions()
+    await fetchAdminSessions()
   } catch (e) {
     showToast(e.message || "撤销失败")
   }
@@ -2769,12 +2771,12 @@ async function revokeAdminSession(sessionId) {
 function adminSessionPrev() {
   if (_adminSessionPage > 1) {
     _adminSessionPage--
-    fetchAdminSessions()
+    fetchAdminSessions().catch(reportActionFailure)
   }
 }
 function adminSessionNext() {
   _adminSessionPage++
-  fetchAdminSessions()
+  fetchAdminSessions().catch(reportActionFailure)
 }
 
 // ── Anomaly statistics ──────────────────────────────────────
@@ -2882,7 +2884,7 @@ function renderAdminNews(data) {
   })
   $$("[data-news-delete]").forEach((btn) => {
     btn.onclick = () => {
-      deleteNewsById(parseInt(btn.dataset.newsDelete))
+      deleteNewsById(Number.parseInt(btn.dataset.newsDelete, 10)).catch(reportActionFailure)
     }
   })
 }
@@ -2919,7 +2921,7 @@ async function deleteNewsById(newsId) {
     )
     await enterpriseService.withdrawAnnouncement(newsId)
     showToast("资讯已撤回")
-    fetchAdminNews()
+    await fetchAdminNews()
   } catch (e) {
     showToast("撤回失败")
   }
@@ -4151,7 +4153,7 @@ function renderCockpitDecisionItem(item, options) {
   if (item.sourceTask) meta.push("来源：" + item.sourceTask)
   if (item.generatedAt) meta.push("生成：" + formatDecisionTime(item.generatedAt))
   var statusDetails = renderDecisionStatusDetails(item)
-  var isRejecting = state.cockpitDecisionRejectingId === String(item.id)
+  var isRejecting = (state.cockpitDecisionRejectingId ?? "") === String(item.id)
   var actions = ""
   if (item.status === "pending") {
     actions =
@@ -4756,7 +4758,7 @@ function renderCockpitShortcuts() {
       if (isEditing) {
         showCockpitEntryModal(entry, idx)
       } else {
-        openCockpitEntry(entry)
+        Promise.resolve(openCockpitEntry(entry)).catch(reportActionFailure)
       }
     })
   })
@@ -5578,7 +5580,11 @@ const assetViews = {
 
 function getPortalAssetCollectionItems(collection) {
   if (!assetViews[collection]) return []
-  return Array.isArray(state[collection]) ? state[collection] : []
+  const items = Array.isArray(state[collection]) ? state[collection] : []
+  // 旧门户可能只返回服务名称。先按原始位置补齐编号，筛选和详情使用同一个编号。
+  return collection === "services"
+    ? items.map((item, index) => normalizeService(item, index))
+    : items
 }
 
 const subsystemWorkbenches = {
@@ -5790,7 +5796,7 @@ function openShortcut(index) {
     return renderAssetCenter(routes[title])
   if (routes[title]) return setView(routes[title])
   const subsystem = state.systems
-    .map(normalizeSubsystem)
+    .map((item, index) => normalizeSubsystem(item, index))
     .find(
       (system) =>
         system.name.includes(title) || title.includes(system.name.slice(0, 2)),
@@ -5948,7 +5954,7 @@ function _readGridOrder() {
 // ── Persist the current grid order (debounced wrapper) ─────────────
 function _scheduleOrderSave() {
   clearTimeout(_saveOrderTimer)
-  _saveOrderTimer = setTimeout(_commitOrderSave, 100)
+  _saveOrderTimer = setTimeout(() => _commitOrderSave().catch(reportActionFailure), 100)
 }
 
 async function _commitOrderSave() {
@@ -5981,7 +5987,7 @@ function _flushOrderSave() {
     state.portalPreferences.system_order = {}
   state.portalPreferences.system_order[_activeSystemCategory] = order
   // Fire-and-forget — no await needed, we're about to destroy the grid
-  savePortalPreferences(state.portalPreferences)
+  savePortalPreferences(state.portalPreferences).catch(reportActionFailure)
 }
 
 function renderSubsystems() {
@@ -6003,7 +6009,7 @@ function renderSubsystems() {
   }).join("")
 
   var systems = state.systems
-    .map(normalizeSubsystem)
+    .map((item, index) => normalizeSubsystem(item, index))
     .filter((s) => s.category === _activeSystemCategory)
   var color = CATEGORY_COLORS[_activeSystemCategory] || "#2563eb"
 
@@ -6025,7 +6031,7 @@ function renderSubsystems() {
     })
     if (hadLayouts) {
       delete state.portalPreferences.system_layouts
-      savePortalPreferences(state.portalPreferences)
+      savePortalPreferences(state.portalPreferences).catch(reportActionFailure)
     }
   }
   var savedOrder =
@@ -6142,13 +6148,13 @@ function renderSubsystems() {
     state.portalPreferences.system_order[_activeSystemCategory].length === 0
   ) {
     clearTimeout(_saveOrderTimer)
-    _commitOrderSave()
+    _commitOrderSave().catch(reportActionFailure)
   }
 
   // Click to open subsystem
   $$("#systemGrid .system-card").forEach((card) => {
     card.addEventListener("click", () => {
-      openSubsystem(card.dataset.subsystemCode)
+      openSubsystem(card.dataset.subsystemCode).catch(reportActionFailure)
     })
   })
 }
@@ -6161,7 +6167,7 @@ function bindCategoryTabs() {
       _activeSystemCategory = btn.dataset.category
       if (!state.portalPreferences) state.portalPreferences = {}
       state.portalPreferences.system_active_category = _activeSystemCategory
-      savePortalPreferences(state.portalPreferences)
+      savePortalPreferences(state.portalPreferences).catch(reportActionFailure)
       renderSubsystems()
       bindCategoryTabs()
     })
@@ -6653,7 +6659,7 @@ function renderSubsystemSidebar(system, menuItems) {
   })
 }
 
-async function renderAssetCenter(collection) {
+function renderAssetCenter(collection) {
   const config = assetViews[collection]
   if (!config) return
   const target = document.getElementById(config.target)
@@ -6668,13 +6674,8 @@ async function renderAssetCenter(collection) {
     _serviceCategory = null
   }
   const items =
-    collection === "services"
-      ? sourceItems
-          .map(normalizeService)
-          .filter(
-            (service) =>
-              !_serviceCategory || service.category === _serviceCategory,
-          )
+    collection === "services" && _serviceCategory
+      ? sourceItems.filter((service) => service.category === _serviceCategory)
       : sourceItems
   if (target) {
     const serviceMenu =
@@ -6693,7 +6694,6 @@ async function renderAssetCenter(collection) {
 
 function getServiceCategories(items) {
   return items
-    .map(normalizeService)
     .map((service) => service.category || "服务分类")
     .filter((category, index, list) => list.indexOf(category) === index)
 }
@@ -6729,9 +6729,8 @@ function bindServiceMenu() {
   })
 }
 
-function renderAssetItem(collection, item, index) {
+function renderAssetItem(collection, asset, index) {
   const config = assetViews[collection]
-  const asset = collection === "services" ? normalizeService(item, index) : item
   const key = asset[config.detailKey] ?? index + 1
   const title = asset[config.nameKey] || asset.title || asset.name || ""
   const desc =
@@ -6744,18 +6743,17 @@ function renderAssetItem(collection, item, index) {
   return `<button class="asset-item" data-open-asset="${collection}:${key}"><strong>${escapeHTML(title)}</strong><p>${escapeHTML(desc).slice(0, 90)}</p><span class="asset-meta"><span>${escapeHTML(asset.category || asset.location || asset.source || "")}</span><span>${formatShortDate(asset.updated_at || asset.published_at)}</span></span></button>`
 }
 
-async function openPortalAsset(collection, key) {
+function openPortalAsset(collection, key) {
   const config = assetViews[collection]
   if (!config) return
   let target = document.getElementById(`${collection}Detail`)
   if (!target || state.activeView !== config.view) {
-    await renderAssetCenter(collection)
+    renderAssetCenter(collection)
     target = document.getElementById(`${collection}Detail`)
   }
   const sourceItems = getPortalAssetCollectionItems(collection)
   state.selectedAsset =
-    sourceItems.find((item, index) => {
-      const asset = collection === "services" ? normalizeService(item, index) : item
+    sourceItems.find((asset, index) => {
       const itemKey = asset[config.detailKey] ?? index + 1
       return String(itemKey) === String(key)
     }) || null
@@ -6980,7 +6978,7 @@ function renderPortalNews() {
   const subscribed = new Set(state.newsSubscriptions)
   const sourceLabelById = allNewsSourcesById
   const news = (state.news.length ? state.news : portalNewsItems).map(
-    normalizeNews,
+    (item, index) => normalizeNews(item, index),
   )
   const items = news.filter(
     (item) =>
@@ -7003,7 +7001,7 @@ function renderNewsSubModal() {
   if (!grid) return
   const subs = new Set(state.newsSubscriptions)
   const dynamicSources = (state.news || [])
-    .map(normalizeNews)
+    .map((item, index) => normalizeNews(item, index))
     .map((item) => item.source)
     .filter(Boolean)
   const sources = [
@@ -7027,7 +7025,7 @@ function renderServiceSubModal() {
   if (!grid) return
   const subs = new Set(state.serviceSubscriptions)
   grid.innerHTML = state.services
-    .map(normalizeService)
+    .map((item, index) => normalizeService(item, index))
     .map(
       (service) =>
         `<label class="sub-line"><input type="checkbox" value="${escapeHTML(service.code)}" ${subs.has(service.code) || subs.has(service.title) ? "checked" : ""} />${escapeHTML(service.title)}</label>`,
@@ -8244,7 +8242,7 @@ function bindKbFileActions() {
         showToast("该知识库没有可用的条目 ID")
         return
       }
-      openKbFiles(datasetId, kbName)
+      openKbFiles(datasetId, kbName).catch(reportActionFailure)
     }),
   )
 }
@@ -8366,9 +8364,7 @@ async function importKnowledgeFile(event) {
   const formData = new FormData()
   formData.append("file", file)
   formData.append("title", file.name)
-  status.textContent = knowledgeService?.uploadEntry
-    ? "正在上传到知识库..."
-    : "正在上传到知识库..."
+  status.textContent = "正在上传到知识库..."
   if (submit) submit.disabled = true
   try {
     var payload
@@ -8628,12 +8624,14 @@ function saveCustomWebsites() {
   _saveScoped(customWebsitesStorageKey, JSON.stringify(state.customWebsites))
 }
 
+function randomLocalSuffix() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("")
+}
+
 function createCustomWebsiteId() {
-  var randomPart =
-    window.crypto && window.crypto.randomUUID
-      ? window.crypto.randomUUID().replace(/-/g, "")
-      : Math.random().toString(36).slice(2)
-  return "custom-site-" + Date.now().toString(36) + randomPart.slice(0, 12)
+  return "custom-site-" + Date.now().toString(36) + randomLocalSuffix()
 }
 
 function refreshCustomWebsiteTabs() {
@@ -9268,7 +9266,7 @@ $("#kbFilesRefresh")?.addEventListener("click", () => {
     (m) => (m.display_name || m.title || m.resource_id) === kbName,
   )
   if (item?.id) {
-    openKbFiles(item.id, kbName)
+    openKbFiles(item.id, kbName).catch(reportActionFailure)
   } else {
     list.innerHTML = `<div class="kb-files-empty">无法刷新，请关闭后重试。</div>`
   }
@@ -9301,7 +9299,7 @@ if (
   })
 }
 
-async function fetchUnreadCount() {
+function fetchUnreadCount() {
   if (
     !window.App ||
     !window.App.components ||
@@ -9370,9 +9368,9 @@ $("#loginForm")?.addEventListener("submit", (event) => {
     var displayName =
       document.getElementById("regDisplayName").value.trim() || null
     var email = document.getElementById("regEmail").value.trim() || null
-    handleRegister(username, password, displayName, email)
+    handleRegister(username, password, displayName, email).catch(reportActionFailure)
   } else {
-    handleLogin(username, password)
+    handleLogin(username, password).catch(reportActionFailure)
   }
 })
 
@@ -9396,7 +9394,7 @@ $("#changePasswordForm")?.addEventListener("submit", (event) => {
     errEl2.classList.add("show")
     return
   }
-  handleChangePassword(currentPw, newPw)
+  handleChangePassword(currentPw, newPw).catch(reportActionFailure)
 })
 
 // Close login overlay on backdrop click
@@ -9417,7 +9415,8 @@ $("#globalSearchInput").addEventListener("input", (event) => {
 $("#logoutButton").addEventListener("click", () => {
   closePopovers()
   handleLogout()
-  showToast("已安全退出当前会话")
+    .then(() => showToast("已安全退出当前会话"))
+    .catch(reportActionFailure)
 })
 $("#miniPrev").addEventListener("click", () => changeMonth(-1))
 $("#miniNext").addEventListener("click", () => changeMonth(1))
@@ -9692,7 +9691,7 @@ $$("#adminSubtabs .admin-subtab").forEach((btn) => {
 // Phase 6: Audit panel
 $("#adminAuditRefresh")?.addEventListener("click", () => {
   _adminAuditPage = 1
-  fetchAdminAudit()
+  fetchAdminAudit().catch(reportActionFailure)
 })
 $("#adminAuditAction")?.addEventListener("input", () => {
   _adminAuditPage = 1
@@ -9701,7 +9700,7 @@ $("#adminAuditAction")?.addEventListener("input", () => {
 })
 $("#adminAuditDecision")?.addEventListener("change", () => {
   _adminAuditPage = 1
-  fetchAdminAudit()
+  fetchAdminAudit().catch(reportActionFailure)
 })
 $("#adminAuditPagePrev")?.addEventListener("click", adminAuditPrev)
 $("#adminAuditPageNext")?.addEventListener("click", adminAuditNext)
@@ -9709,26 +9708,26 @@ var _adminAuditTimer = null
 // Phase 6: AI Query panel
 $("#adminAIQueryRefresh")?.addEventListener("click", () => {
   _adminAIQueryPage = 1
-  fetchAdminAIQueries()
+  fetchAdminAIQueries().catch(reportActionFailure)
 })
 $("#adminAIQueryDecision")?.addEventListener("change", () => {
   _adminAIQueryPage = 1
-  fetchAdminAIQueries()
+  fetchAdminAIQueries().catch(reportActionFailure)
 })
 $("#adminAIQueryRisk")?.addEventListener("change", () => {
   _adminAIQueryPage = 1
-  fetchAdminAIQueries()
+  fetchAdminAIQueries().catch(reportActionFailure)
 })
 $("#adminAIQueryPagePrev")?.addEventListener("click", adminAIQueryPrev)
 $("#adminAIQueryPageNext")?.addEventListener("click", adminAIQueryNext)
 // Phase 6: Session panel
 $("#adminSessionRefresh")?.addEventListener("click", () => {
   _adminSessionPage = 1
-  fetchAdminSessions()
+  fetchAdminSessions().catch(reportActionFailure)
 })
 $("#adminSessionActiveOnly")?.addEventListener("change", () => {
   _adminSessionPage = 1
-  fetchAdminSessions()
+  fetchAdminSessions().catch(reportActionFailure)
 })
 $("#adminSessionPagePrev")?.addEventListener("click", adminSessionPrev)
 $("#adminSessionPageNext")?.addEventListener("click", adminSessionNext)
@@ -9741,12 +9740,12 @@ $("#adminNewsAddBtn")?.addEventListener("click", () => {
 $("#adminNewsPagePrev")?.addEventListener("click", () => {
   if (_adminNewsPage > 1) {
     _adminNewsPage--
-    fetchAdminNews()
+    fetchAdminNews().catch(reportActionFailure)
   }
 })
 $("#adminNewsPageNext")?.addEventListener("click", () => {
   _adminNewsPage++
-  fetchAdminNews()
+  fetchAdminNews().catch(reportActionFailure)
 })
 // Admin news modal
 $("#adminNewsModal")?.addEventListener("click", function (e) {
@@ -9767,13 +9766,13 @@ $("#adminNewsForm")?.addEventListener("submit", function (e) {
     published_at: $("#adminNewsPublishedAt").value || new Date().toISOString(),
   }
   var submitPromise = editingId
-    ? updateAdminNews(parseInt(editingId), payload)
+    ? updateAdminNews(Number.parseInt(editingId, 10), payload)
     : createAdminNews(payload)
   submitPromise
     .then(() => {
       $("#adminNewsModal").classList.remove("show")
       showToast(editingId ? "资讯已更新" : "资讯已发布")
-      fetchAdminNews()
+      return fetchAdminNews()
     })
     .catch((e) => {
       showToast("操作失败: " + (e.message || ""))
@@ -9782,7 +9781,7 @@ $("#adminNewsForm")?.addEventListener("submit", function (e) {
 $("#adminNewsDeleteBtn")?.addEventListener("click", () => {
   var editingId = $("#adminNewsForm").dataset.editingId
   if (editingId) {
-    deleteNewsById(parseInt(editingId))
+    deleteNewsById(Number.parseInt(editingId, 10)).catch(reportActionFailure)
     $("#adminNewsModal").classList.remove("show")
   }
 })
@@ -9811,7 +9810,7 @@ $("#noticePublishForm")?.addEventListener("submit", (e) => {
     .then(() => {
       $("#noticePublishModal").classList.remove("show")
       showToast("公告已发布")
-      fetchPortalBootstrap()
+      return fetchPortalBootstrap()
     })
     .catch((e) => {
       showToast("发布失败: " + (e.message || ""))
@@ -10529,7 +10528,7 @@ function renderAiSessionsView(container, query) {
   const newSessionButton = $("#newChatSession")
   if (newSessionButton) {
     newSessionButton.onclick = () => {
-      void createChatSession()
+      createChatSession().catch(reportActionFailure)
     }
   }
 }
@@ -10788,13 +10787,10 @@ function renderContextChips() {
   updateSessionContextCount()
 }
 
-function addContextChip(entry) {
-  var session = getActiveSession()
-  if (!session) {
-    createChatSession()
-    session = getActiveSession()
-    if (!session) return
-  }
+async function addContextChip(entry) {
+  // 等待共享的新建会话请求，避免首次拖放时上下文丢失。
+  const session = getActiveSession() ?? await createChatSession()
+  if (!session || session.id !== getActiveSession()?.id) return false
   var chips = getSessionContext(session.id)
   var kind = entry.kind || "kb"
   var ref =
@@ -10809,7 +10805,7 @@ function addContextChip(entry) {
   var exists = chips.some((c) => c.kind === kind && c.name === entry.name)
   if (exists) return
   chips.push({
-    chipId: "c_" + Date.now(),
+    chipId: "c_" + Date.now() + "_" + randomLocalSuffix(),
     kind: kind,
     typeLabel: entry.typeLabel || kind,
     name: entry.name || "未命名",
@@ -10819,6 +10815,7 @@ function addContextChip(entry) {
   state.aiContext[session.id] = chips
   saveAiContext()
   renderContextChips()
+  return true
 }
 
 function removeContextChip(index) {
@@ -10855,15 +10852,11 @@ function updateSessionContextCount() {
 
 // ── AI file upload ────────────────────────────────────────────
 async function addFileChip(file) {
-  var session = getActiveSession()
-  if (!session) {
-    await createChatSession()
-    session = getActiveSession()
-    if (!session) return
-  }
+  const session = getActiveSession() ?? await createChatSession()
+  if (!session || session.id !== getActiveSession()?.id) return
   var chips = getSessionContext(session.id)
   var chip = {
-    chipId: "c_" + Date.now(),
+    chipId: "c_" + Date.now() + "_" + randomLocalSuffix(),
     kind: "file",
     typeLabel: "文件",
     name: file.name,
@@ -10962,7 +10955,7 @@ function bindAiDropTargets() {
       // Handle files
       if (e.dataTransfer.files && e.dataTransfer.files.length) {
         Array.from(e.dataTransfer.files).forEach((file) => {
-          addFileChip(file)
+          addFileChip(file).catch(reportActionFailure)
         })
         return
       }
@@ -10970,7 +10963,7 @@ function bindAiDropTargets() {
       try {
         var data = JSON.parse(e.dataTransfer.getData("application/json"))
         if (data && data.name) {
-          addContextChip(data)
+          addContextChip(data).catch(reportActionFailure)
         }
       } catch (_) {}
     })
@@ -10981,7 +10974,7 @@ function bindAiDropTargets() {
     fileInput.addEventListener("change", () => {
       if (fileInput.files && fileInput.files.length) {
         Array.from(fileInput.files).forEach((file) => {
-          addFileChip(file)
+          addFileChip(file).catch(reportActionFailure)
         })
         fileInput.value = ""
       }
@@ -11171,7 +11164,7 @@ function ingestMemoryUpdates(updates) {
     if (state.ai.memoryCards.some((c) => c.content.slice(0, 60) === hash))
       return
     state.ai.memoryCards.push({
-      id: "mem_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      id: "mem_" + Date.now() + "_" + randomLocalSuffix(),
       content: content,
       sessionId: state.chatSessions.activeSessionId || "",
       createdAt: new Date().toISOString().slice(0, 10),
@@ -11666,10 +11659,14 @@ function bindAiWorkbench() {
       // Find the kb item
       var renameBtn = card.querySelector("[data-knowledge-rename]")
       var kbId = renameBtn ? renameBtn.dataset.kbRename : ""
-      addContextChip({ kind: "kb", typeLabel: "知识库", name: name, ref: kbId })
-      state.ai.pickKbMode = false
-      renderAiWorkbench()
-      showToast("已添加上下文: " + name)
+      addContextChip({ kind: "kb", typeLabel: "知识库", name, ref: kbId })
+        .then((added) => {
+          if (!added) return
+          state.ai.pickKbMode = false
+          renderAiWorkbench()
+          showToast("已添加上下文: " + name)
+        })
+        .catch(reportActionFailure)
     })
   }
 }
@@ -11740,16 +11737,18 @@ bindAiWorkbench()
 bindEmbeds()
 renderCustomWebsiteNavigation()
 renderCustomWebsiteViews()
-_initAuthReady.then(() => {
-  fetchPortalBootstrap()
-  fetchCockpitDecisions().catch((error) =>
-    console.warn("Cockpit decision auth-ready refresh failed.", error),
-  )
-  fetchChatSessionsFromBackend()
-  fetchKnowledgeMappings().catch((error) => {
-    console.warn("Knowledge mappings unavailable.", error)
-  })
-})
+// 页面先完成绑定，身份恢复后再并行加载各模块，避免等待网络时无法操作。
+async function refreshAuthenticatedViews() {
+  await _initAuthReady
+  await Promise.all([
+    fetchPortalBootstrap(),
+    fetchCockpitDecisions(),
+    fetchChatSessionsFromBackend(),
+    fetchKnowledgeMappings(),
+  ])
+}
+
+refreshAuthenticatedViews().catch(reportActionFailure)
 updateMonthTitles()
 setView(window.location.hash.replace("#", "") || state.activeView, {
   isInit: true,

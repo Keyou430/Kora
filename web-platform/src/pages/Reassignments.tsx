@@ -54,7 +54,7 @@ export function Reassignments({ service }: { service: OfficeService }) {
                 <input name="reason" required maxLength={300} />
               </label>
               {!r.candidates.length && <p>暂无合格负责人，请联系组织管理员补充审批人员。</p>}
-              <button disabled={cmd.pending || !r.candidates.length}>确认改派</button>
+              <button type="submit" disabled={cmd.pending || !r.candidates.length}>确认改派</button>
             </form>
           ))}
           <Pager offset={offset} total={value.total} change={page} />

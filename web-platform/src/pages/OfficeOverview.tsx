@@ -77,7 +77,7 @@ export function SearchBox({ service }: Props) {
           aria-label="搜索申请"
           maxLength={64}
         />
-        <button disabled={!q.trim()}>搜索</button>
+        <button type="submit" disabled={!q.trim()}>搜索</button>
       </form>
       {term && (
         <section className="hx-card">
