@@ -10,6 +10,7 @@ from typing import Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -29,6 +30,8 @@ from app.services.hermes_client import (
     hermes_knowledge_client,
 )
 from app.services.object_storage import LocalPrivateObjectStorage
+from app.services.office_flow import chosen as choose_office_flow
+from app.services.flow_actions import start as start_office_flow
 from app.services.pipeline_approval import enqueue_pending_decision_notifications
 from app.services.pipeline_scheduler import schedule_due_pipeline_tasks
 from app.services.web_evidence import (
@@ -403,6 +406,37 @@ async def _complete_run(
                 return
         else:
             persisted_sources = result.sources
+        owner_membership = await db.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == task.organization_id,
+                OrganizationMembership.user_id == task.user_id,
+                OrganizationMembership.is_active.is_(True),
+            )
+        )
+        try:
+            report_flow = (
+                await choose_office_flow(db, task.organization_id, "report", owner_membership.id)
+                if owner_membership is not None
+                else None
+            )
+        except HTTPException:
+            # 已启用但已停用或失效的模板不能静默退回旧审批。
+            run.status = "failed"
+            run.error_code = "report_flow_configuration_invalid"
+            run.completed_at = datetime.now(UTC)
+            run.lease_expires_at = None
+            await db.commit()
+            return
+        needs_decision = (
+            run.trigger_kind == "scheduled" or task.approval_required or report_flow is not None
+        )
+        if needs_decision and owner_membership is None:
+            run.status = "failed"
+            run.error_code = "report_owner_membership_inactive"
+            run.completed_at = datetime.now(UTC)
+            run.lease_expires_at = None
+            await db.commit()
+            return
         version = 1 + (
             await db.scalar(
                 select(PipelineOutput.version)
@@ -434,7 +468,7 @@ async def _complete_run(
         await db.flush()
         # Scheduled runs always surface a decision card so their results are
         # visible in Smart Decisions. Manual runs retain the approval toggle.
-        if run.trigger_kind == "scheduled" or task.approval_required:
+        if needs_decision:
             decision = DashboardDecision(
                 organization_id=task.organization_id,
                 user_id=task.user_id,
@@ -448,9 +482,18 @@ async def _complete_run(
             )
             db.add(decision)
             await db.flush()
-            await enqueue_pending_decision_notifications(
-                db, task=task, decision=decision
-            )
+            if report_flow is not None and owner_membership is not None:
+                await start_office_flow(
+                    db,
+                    task.organization_id,
+                    "report",
+                    decision.id,
+                    owner_membership.id,
+                    report_flow,
+                    resource_version=output.id,
+                )
+            else:
+                await enqueue_pending_decision_notifications(db, task=task, decision=decision)
         run.status = "completed"
         run.completed_at = datetime.now(UTC)
         run.lease_expires_at = None
