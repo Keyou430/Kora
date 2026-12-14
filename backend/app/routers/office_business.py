@@ -21,6 +21,7 @@ from app.models.office import OfficeRequest
 from app.models.entities import OrganizationMembership, User
 from app.services.audit import record_audit
 from app.services.office_commands import begin
+from app.services.flow_actions import get_run, office_ids, disqualified
 
 router = APIRouter(
     prefix="/api/office/business",
@@ -79,6 +80,8 @@ async def _repair(db, ctx, request_id):
     )
     if not row or row.kind != "repair" or not detail:
         raise HTTPException(404, "找不到报修单")
+    if await get_run(db, ctx.organization_id, row.kind, row.id):
+        raise HTTPException(409, "请按流程节点办理")
     return row, detail
 
 
@@ -132,6 +135,7 @@ async def assets(db: DB, ctx: Apply):
         OfficeRequest.status == "approved",
         OfficeRequest.kind == "asset",
     )
+    approved = approved.where(OfficeRequest.id.not_in(office_ids(ctx.organization_id)))
     mine = set(
         await db.scalars(
             select(AssetAssignment.asset_id).where(
@@ -171,6 +175,8 @@ async def return_asset(
     cmd = await begin(db, ctx, "asset_return", data.request_id, data, key)
     if cmd.result:
         return cmd.result
+    if await get_run(db, ctx.organization_id, "asset", data.request_id):
+        raise HTTPException(409, "请按流程节点归还并验收")
     row = await db.scalar(
         select(AssetAssignment)
         .where(
@@ -240,9 +246,21 @@ async def repair_requests(db: DB, ctx: Apply):
     )
     if not admin:
         stmt = stmt.where(
-            or_(r.applicant_id == actor, d.fields["assignee_id"].as_integer() == actor)
+            or_(
+                r.applicant_id == actor,
+                (d.fields["assignee_id"].as_integer() == actor)
+                & r.id.not_in(office_ids(ctx.organization_id)),
+                r.id.in_(
+                    office_ids(
+                        ctx.organization_id,
+                        actor,
+                        denied=await disqualified(db, ctx.organization_id, actor),
+                    )
+                ),
+            )
         )
     result = []
+    templated = set(await db.scalars(office_ids(ctx.organization_id)))
     for row, detail in await db.execute(stmt.order_by(r.id.desc())):
         state = detail.fields.get("work_status")
         actions = []
@@ -257,7 +275,8 @@ async def repair_requests(db: DB, ctx: Apply):
                 "id": row.id,
                 "status": row.status,
                 "fields": {"work_status": "waiting", **detail.fields},
-                "allowed_actions": actions,
+                "allowed_actions": [] if row.id in templated else actions,
+                "templated": row.id in templated,
             }
         )
     return {"items": result}
