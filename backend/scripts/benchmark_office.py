@@ -64,13 +64,17 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Local-only office performance benchmark")
     parser.add_argument("--profile", choices=("pilot",), default="pilot")
     parser.add_argument("--template", action="store_true", help="启用固定模板及路径预览")
+    parser.add_argument("--template-backlog", action="store_true", help="存量待办也绑定固定模板")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--projects", type=int, default=100)
     parser.add_argument("--concurrencies", type=int, nargs="+", default=[10, 30, 60])
     parser.add_argument("--warmup-seconds", type=int, default=60)
     parser.add_argument("--duration-seconds", type=int, default=300)
     parser.add_argument("--report", type=Path, default=Path("office-perf.json"))
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.template_backlog and not args.template:
+        parser.error("--template-backlog 需要同时启用 --template")
+    return args
 
 
 async def run(args: argparse.Namespace) -> dict:
@@ -183,6 +187,70 @@ async def seed(c, t, seed):
     return counts
 
 
+async def seed_template_backlog(team):
+    from sqlalchemy import text
+    from app.services.office_flow import chosen
+
+    # 所有合成员工沿用样本员工的岗位和主管，按编号轮流分摊积压单据。
+    async with team.db() as session:
+        route = await chosen(session, team.org, "leave", team.ids[0])
+        node = route["nodes"][0]
+        if len(route["nodes"]) != 1 or node["actors"] != [team.ids[1]]:
+            raise ValueError("模板积压样本需要单一直属主管")
+        await session.execute(
+            text("""
+            WITH staff AS (
+                SELECT array_agg(p.membership_id ORDER BY p.membership_id) AS ids
+                FROM organization_placements p
+                JOIN organization_memberships m ON m.id=p.membership_id AND m.organization_id=p.organization_id
+                JOIN users u ON u.id=m.user_id
+                WHERE p.organization_id=:org AND p.manager_membership_id=:member AND u.username LIKE 'bench%'
+            )
+            UPDATE office_requests r
+            SET applicant_id=staff.ids[1 + (r.id-1) % cardinality(staff.ids)]
+            FROM staff WHERE r.organization_id=:org AND r.status='processing'
+        """),
+            dict(org=team.org, member=team.ids[1]),
+        )
+        # 复用真实模板解析出的节点与人员，保留已有审批步骤，避免待办重复计数。
+        await session.execute(
+            text("""
+            WITH seeded AS (
+                INSERT INTO flow_runs (organization_id,kind,resource_id,resource_version,
+                    applicant_id,template_id,revision,nodes,cursor,cycle,version,status,created_at)
+                SELECT organization_id,kind,id,1,applicant_id,:template_id,:revision,
+                    CAST(:nodes AS json),0,1,1,'active',submitted_at
+                FROM office_requests WHERE organization_id=:org AND status='processing'
+                RETURNING id,organization_id,created_at
+            )
+            INSERT INTO flow_tasks (organization_id,run_id,position,cycle,member_id,action,
+                name,state,comment,created_at,due_at)
+            SELECT organization_id,id,0,1,:member,'approve',:name,'pending','',created_at,
+                created_at + interval '1 hour' * CAST(:hours AS integer) FROM seeded
+        """),
+            dict(
+                org=team.org,
+                template_id=route["template_id"],
+                revision=route["revision"],
+                nodes=json.dumps(route["nodes"]),
+                member=team.ids[1],
+                name=node["name"],
+                hours=node["hours"],
+            ),
+        )
+        await session.execute(text("ANALYZE flow_runs"))
+        await session.execute(text("ANALYZE flow_tasks"))
+        applicants = await session.scalar(
+            text("""
+            SELECT count(DISTINCT applicant_id) FROM flow_runs WHERE status='active'
+        """)
+        )
+        if applicants < 2:
+            raise ValueError("模板积压样本未覆盖多个申请人")
+        await session.commit()
+        return applicants
+
+
 async def measure(args, db, probe, t, client, sizes):
     from sqlalchemy import event, text
     from office_support import FORM
@@ -273,6 +341,14 @@ async def measure(args, db, probe, t, client, sizes):
             ),
         )
     report["template"] = args.template
+    report["template_backlog"] = args.template_backlog
+    if args.template_backlog:
+        report["backlog_applicants"] = await seed_template_backlog(t)
+        inbox = await t.api(1, "/inbox")
+        if inbox["total"] != sizes[2] or not all(
+            item["title"] == "部门主管" for item in inbox["items"]
+        ):
+            raise RuntimeError("模板待办数量或来源不符")
     save()
     for n in args.concurrencies:
         for length, warm in [(args.warmup_seconds, True), (args.duration_seconds, False)]:
@@ -371,7 +447,25 @@ async def measure(args, db, probe, t, client, sizes):
         report["active_tasks"] = await conn.scalar(
             text("SELECT count(*) FROM flow_tasks WHERE state IN ('pending','claimed')")
         )
+        if args.template_backlog:
+            # 存量必须原样保留，同时单独排除新单残留，不能只比较总数。
+            report["new_active_tasks"] = await conn.scalar(
+                text("""
+                SELECT count(*) FROM flow_tasks t JOIN flow_runs r ON r.id=t.run_id
+                WHERE r.resource_id>100000 AND t.state IN ('pending','claimed')
+            """)
+            )
+            report["remaining_inbox"] = (await t.api(1, "/inbox"))["total"]
         save()
+        if (
+            report["unfinished_new_requests"]
+            or report.get("new_active_tasks", 0)
+            or (
+                report["active_tasks"] != (sizes[2] if args.template_backlog else 0)
+                or report.get("remaining_inbox", sizes[2]) != sizes[2]
+            )
+        ):
+            raise RuntimeError("新增申请未全部办结或存量待办发生变化")
     return report
 
 

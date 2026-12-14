@@ -54,6 +54,8 @@ curl -fsS http://127.0.0.1:8080/ready
 - 后端目录使用独立虚拟环境和本机 PostgreSQL。通过环境提供 `DATABASE_URL`、`JWT_SECRET_KEY`、`RAG_QUERY_AUDIT_HMAC_KEY`、`ADMIN_PASSWORD`，关闭单用户模式、外部通知与模型。并发测试另设独立 `OFFICE_TEST_POSTGRES_URL`。仅在隔离库执行迁移。检查 `python -m alembic heads` 和 `python -m alembic current`。
 - 从 `backend` 运行 `python -m app.workers.office_notifications --dry-run` 只读汇总渠道和跳过原因。实发需要分别核验飞书、钉钉、邮件授权与收件确认。
 - 压测另建本机空库，库名为 `kora_office_benchmark` 或带小写字母数字后缀的 `kora_office_benchmark_名称`。设置对应 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`KORA_BENCH_DB` 和不少于 30 分钟的测试令牌有效期。执行 `python scripts/benchmark_office.py --profile pilot --seed 42 --template --report office-perf.json`。每次换新库。省略 `--template` 可测旧流程。脚本以进程内 ASGI 调用真实接口，耗时不含外部网络。
+- 上述 `--template` 只让新增申请按固定模板办理，原有 1 万条待办保留旧审批步骤。要观察存量全部使用模板的压力，在另一空库执行 `python scripts/benchmark_office.py --profile pilot --seed 42 --template --template-backlog --concurrencies 60 --report office-template60.json`。该场景把存量单据分配给同一主管下的 497 名合成员工，按已发布的请假模板生成流程实例与任务，不重复创建审批步骤。
+- 比较耗时前先检查每个接口的 `error_rate`、各步骤的请求数以及报告末尾的核对字段。模板积压场景应保留 `active_tasks=10000` 和 `remaining_inbox=10000`，新增的 `unfinished_new_requests` 与 `new_active_tasks` 均为 0。只看到中间进度文件或命令异常退出时不能认定通过。
 - 浏览器演练需已安装 Chrome、Playwright 和前端构建文件。将后端与其 tests 目录加入 `PYTHONPATH`。每个视口分别创建名为 `pilot_drill` 加独立后缀的空库，配置 `DATABASE_URL` 并升级到 head。设置 `CHROME_PATH`、`KORA_DRILL_OUTPUT` 和 `TEST_WIDTH` 为 390 或 1440，执行 `python tests/office_browser_drill.py`。两个视口都应打印 `PASS flow`。
 - 备份恢复以 `pg_dump -Fc` 和 `pg_restore --exit-on-error` 创建新副本，核对申请、步骤、模板、实例、成员任务、消息、项目关联、决定和预算。新旧表结构比较时仅排除新增字段。相同版本按全字段排序计算摘要。存在新流程记录时禁止用降级删除实例。
 

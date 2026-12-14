@@ -1,4 +1,16 @@
-from scripts.benchmark_office import percentile, summarize, validate_database_target
+import sys
+
+import pytest
+
+from scripts.benchmark_office import parse_args, percentile, summarize, validate_database_target
+
+
+def test_template_backlog_requires_template(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["benchmark_office.py", "--template-backlog"])
+    with pytest.raises(SystemExit):
+        parse_args()
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--template"])
+    assert parse_args().template_backlog
 
 
 def test_benchmark_rejects_non_dedicated_or_non_local_database(monkeypatch) -> None:
