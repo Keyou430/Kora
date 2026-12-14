@@ -1,6 +1,9 @@
 """跨业务固定流程。调用方先锁定业务记录，所有状态、待办和结算同事务提交。"""
 
+import json
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
+
 from fastapi import HTTPException
 from sqlalchemy import String, cast, select, update, func
 from app.models import OfficeMessage, OrganizationPlacement
@@ -13,37 +16,51 @@ OFFICE = ("leave", "certificate", "attendance", "general", "expense", "asset", "
 ACTIVE = ("pending", "claimed")
 
 
+class _RunScope(NamedTuple):
+    template_id: int
+    kind: str
+    applicant_id: int
+    nodes: list[dict]
+
+
 async def disqualified(db, org, mid):
     """岗位或主管变更后，在管理员处理异常前就收回旧人对待办的读取权。"""
     # 只合并同一申请人、同一模板和完全相同的选路快照。条件分支下位置相同的
     # 节点可能来自不同角色，不能仅凭位置合并。每次查询仍实时校验人员资格。
     t, r = FlowTask, FlowRun
-    groups = (
-        select(
-            func.min(t.id).label("sample_id"),
-            func.aggregate_strings(cast(t.id, String), ",").label("ids"),
-        )
-        .join(r, r.id == t.run_id)
-        .where(
-            t.organization_id == org,
-            r.organization_id == org,
-            t.member_id == mid,
-            t.state.in_(ACTIVE),
-        )
-        .group_by(r.template_id, r.kind, r.applicant_id, t.position, cast(r.nodes, String))
-        .subquery()
-    )
+    snapshot = cast(r.nodes, String)
     rows = (
         await db.execute(
-            select(t, r, groups.c.ids)
+            select(
+                r.template_id,
+                r.kind,
+                r.applicant_id,
+                t.position,
+                t.member_id,
+                snapshot.label("snapshot"),
+                func.min(t.id).label("id"),
+                func.aggregate_strings(cast(t.id, String), ",").label("ids"),
+            )
             .join(r, r.id == t.run_id)
-            .join(groups, groups.c.sample_id == t.id)
+            .where(
+                t.organization_id == org,
+                r.organization_id == org,
+                t.member_id == mid,
+                t.state.in_(ACTIVE),
+            )
+            .group_by(r.template_id, r.kind, r.applicant_id, t.position, t.member_id, snapshot)
         )
     ).all()
-    invalid = set(await invalid_tasks(db, org, [(task, run) for task, run, _ in rows]))
-    return [
-        int(task_id) for task, _, ids in rows if task.id in invalid for task_id in ids.split(",")
-    ]
+    # 资格判断只读这些字段。相同快照只在当前请求内解析一次，不缓存人员关系。
+    snapshots = {}
+    pairs = []
+    for row in rows:
+        if row.snapshot not in snapshots:
+            snapshots[row.snapshot] = json.loads(row.snapshot)
+        scope = _RunScope(row.template_id, row.kind, row.applicant_id, snapshots[row.snapshot])
+        pairs.append((row, scope))
+    invalid = set(await invalid_tasks(db, org, pairs))
+    return [int(task_id) for row in rows if row.id in invalid for task_id in row.ids.split(",")]
 
 
 async def invalid_tasks(db, org, pairs):

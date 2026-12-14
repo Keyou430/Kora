@@ -122,7 +122,7 @@ async def test_backlog_rechecks_each_distinct_route_and_revokes_all_old_tasks(te
 
         event.listen(db.sync_session, "loaded_as_persistent", record_load)
         assert sorted(await disqualified(db, team.org, team.ids[1])) == expected
-        assert len(loaded) <= 2
+        assert not loaded  # 批量校验只读快照和身份字段，不加载完整流程实例。
     inbox = await team.api(1, "/inbox")
     assert inbox["total"] == 1
     assert inbox["items"][0]["title"] == "fixed"

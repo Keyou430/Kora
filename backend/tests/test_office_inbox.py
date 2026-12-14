@@ -61,6 +61,12 @@ async def test_counts_match_pages(team):
         seen.update((x["source_type"], x["source_id"]) for x in result["items"])
         cursor = "&cursor=" + quote(result["next_cursor"]) if result["next_cursor"] else ""
     assert not cursor and len(seen) == 8
+    first = await team.api(1, "/inbox?limit=1")
+    assert first["counts"] == {"approval": 1, "work_item": 0, "reminder": 7}
+    # 游标已越过全部记录时，保留分页前的来源计数。
+    end = quote('["0001-01-01", "reminder", 1]')
+    empty = await team.api(1, "/inbox?cursor=" + end)
+    assert empty["total"] == 8 and empty["items"] == [] and empty["next_cursor"] is None
     assert (await team.api(1, "/inbox?source=reminder"))["total"] == 7
     await team.api(1, "/inbox?cursor=bad", expect=422)
 

@@ -1,7 +1,7 @@
 """同一查询合并不同来源，分组计数在游标过滤之前计算。"""
 
 import json
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -136,11 +136,11 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
     c = index.c
     if query.source:
         stmt = stmt.where(c.kind == query.source)
-    counts.update(
-        dict(
-            (await db.execute(stmt.with_only_columns(c.kind, func.count()).group_by(c.kind))).all()
-        )
-    )
+    # 计数与分页共用当前成员可见的数据集，游标只影响页内数据。
+    visible = stmt.cte("visible_inbox")
+    c = visible.c
+    totals = select(c.kind, func.count().label("n")).group_by(c.kind).subquery()
+    stmt = select(visible)
     if query.cursor:
         try:
             value = json.loads(query.cursor)
@@ -149,7 +149,7 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
             at, source, sid = value
             if (
                 not isinstance(at, str)
-                or source not in (*counts, "flow", "project", "report")
+                or source not in get_args(Source)
                 or type(sid) is not int
                 or not 0 < sid <= 4294967294
             ):
@@ -164,9 +164,18 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
                 and_(c.at == at, c.kind == source, c.sid > sid),
             )
         )
-    rows = (
-        await db.execute(stmt.order_by(c.at.desc(), c.kind, c.sid).limit(query.limit + 1))
-    ).all()
+    page = stmt.order_by(c.at.desc(), c.kind, c.sid).limit(query.limit + 1).subquery()
+    # 未出现在本页的来源仍要返回计数，外连接产生的空行不参与游标计算。
+    result = await db.execute(
+        select(page, totals.c.kind.label("count_kind"), totals.c.n)
+        .select_from(totals.outerjoin(page, page.c.kind == totals.c.kind))
+        .order_by(page.c.at.desc(), page.c.kind, page.c.sid)
+    )
+    rows = []
+    for row in result:
+        counts[row.count_kind] = row.n
+        if row.sid is not None:
+            rows.append(row)
     # 先从任务表取本页标识，再批量读取申请标题。避免计数和排序重复连接十万条业务记录。
     r = OfficeRequest
     ids = [
