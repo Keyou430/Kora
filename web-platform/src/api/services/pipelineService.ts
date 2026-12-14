@@ -136,7 +136,7 @@ function stableHash(input: string): string {
   let hash = 5381;
   // 旧版按 UTF-16 码元和 32 位乘法生成幂等键。先取单个码元，避免表情符号合并后重试键变化。
   for (let index = 0; index < input.length; index += 1) {
-    const codeUnit = input[index].codePointAt(0) ?? 0;
+    const codeUnit = input.slice(index, index + 1).codePointAt(0) ?? 0;
     hash = Math.imul(hash, 33) + codeUnit;
   }
   return (hash >>> 0).toString(36);
