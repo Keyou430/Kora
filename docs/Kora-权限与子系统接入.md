@@ -46,5 +46,5 @@
 
 ## 验证
 
-- 后端在隔离目录配置专用 `OFFICE_TEST_POSTGRES_URL` 后运行 `python -m pytest -q -ra`。核心用例见 `test_access_policy.py`、`test_phase1_2_identity_permissions.py` 和 `test_systems.py`。
+- 后端在隔离目录配置专用 `OFFICE_TEST_POSTGRES_URL` 后运行 `python -m pytest -q -ra`。采集 SQLAlchemy 异步查询覆盖率时使用 `python -m coverage run --concurrency=greenlet --source=app,scripts,migrations -m pytest -q -ra`，再执行 `python -m coverage xml -o coverage.xml`。核心用例见 `test_access_policy.py`、`test_phase1_2_identity_permissions.py` 和 `test_systems.py`。
 - 前端运行 `npm test`、`npm run test:coverage`、`npm run lint`、`npm run build`。在仓库根目录使用 `sonar-project.properties` 复扫，覆盖率报告路径须相对扫描根目录。

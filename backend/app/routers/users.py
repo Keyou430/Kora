@@ -227,7 +227,7 @@ def editable_changes(admin, user, membership, role, payload):
     return {}
 
 
-@router.put("/{user_id}", response_model=UserResponse, summary="Update a user",
+@router.put("/{user_id}", summary="Update a user",
     responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
 )
 async def update_user(
@@ -286,7 +286,7 @@ async def delete_user(user_id: int, db: DbSession, admin: OrgAdminContext) -> No
     await db.commit()
 
 
-@router.put("/{user_id}/roles", response_model=UserResponse, summary="Assign a role",
+@router.put("/{user_id}/roles", summary="Assign a role",
     responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
 )
 async def assign_role(
