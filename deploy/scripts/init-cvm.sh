@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ $EUID == 0 && $(uname -m) == x86_64 ]] || { echo "需要 root 和 x86_64 Linux" >&2; exit 1; }
-for cmd in docker python3 curl openssl flock ssh-keygen ss; do command -v "$cmd" >/dev/null; done
+for cmd in docker python3 curl openssl flock ssh-keygen; do command -v "$cmd" >/dev/null; done
 docker info >/dev/null
 version=$(docker compose version --short)
 [[ $(printf '%s\n' 2.24.4 "${version#v}" | sort -V | head -1) == 2.24.4 ]] || exit 1
@@ -21,9 +21,17 @@ for target in staging production; do
     echo "$target 已存在，停止初始化" >&2; exit 1
   fi
 done
-if [[ -n $(ss -H -lnt '( sport = :8080 or sport = :18080 )') ]]; then
-  echo "端口 8080 或 18080 已占用" >&2; exit 1
-fi
+# 只检查 Compose 实际绑定的地址，其他网卡可以使用相同端口。
+python3 - <<'PY'
+import socket
+
+for port in (18080, 8080):
+    with socket.socket() as listener:
+        try:
+            listener.bind(("127.0.0.1", port))
+        except OSError as exc:
+            raise SystemExit(f"127.0.0.1:{port} 无法绑定，{exc}") from exc
+PY
 
 if [[ ! -d /srv/kora ]]; then install -d -m 755 /srv/kora; fi
 for target in staging production; do
