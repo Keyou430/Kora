@@ -523,7 +523,7 @@ export function OrganizationPage({
                             <select
                               aria-label={`${person.username} 角色`}
                               value={person.role}
-                              disabled={!internalRoles.some((item) => item === person.role)}
+                              disabled={!internalRoles.includes(person.role as UserRole)}
                               onChange={(event) =>
                                 void service
                                   .updateMember(person.membershipId, {
@@ -1048,7 +1048,7 @@ function MemberEnrollment({
                 display_name: String(form.get("display_name")).trim(),
                 email: String(form.get("email")).trim(),
                 password: String(form.get("password")),
-                role: String(form.get("role")) as UserRole,
+                role: form.get("role") as UserRole,
               });
               const membershipId = readNumber(created.membership_id);
               createdId = membershipId;

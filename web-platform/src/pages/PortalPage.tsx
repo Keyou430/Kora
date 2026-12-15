@@ -126,7 +126,7 @@ export function PortalPage(props: PortalPageProps) {
   return <PilotHome key={props.organizationId} office={props.office} service={props.service} showSystemsLink={props.showSystemsLink} showAccessLink={props.showAccessLink} />;
 }
 
-function PilotHome({office,service,showSystemsLink,showAccessLink}:{office:OfficeService;service:EnterpriseService;showSystemsLink?:boolean;showAccessLink?:boolean}) {
+function PilotHome({office,service,showSystemsLink,showAccessLink}:Readonly<{office:OfficeService;service:EnterpriseService;showSystemsLink?:boolean;showAccessLink?:boolean}>) {
   const {value,error,reload}=useOfficeQuery(useCallback(async()=>mapPortal(await service.getPortal()),[service]));
   return <>
     <div className="hx-hero"><Skyline/>
@@ -160,7 +160,7 @@ function LegacyPortal({
   cache,
   organizationId,
   service,
-}: PortalPageProps) {
+}: Pick<PortalPageProps, "service" | "cache" | "organizationId">) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",

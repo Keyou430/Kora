@@ -4,6 +4,7 @@ import logging
 
 from fastapi import HTTPException, Request
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import get_current_organization_context
 
@@ -268,6 +269,8 @@ async def enforce_declaration(request: Request):
     # 在业务函数之前拒绝；仅记录模板与方法，不记录用户数据或凭证。
     route = request.scope.get("route")
     if not isinstance(route, APIRoute) or not declared(route, request.method):
-        logger.warning("access.scope.denied %s %s", request.method, getattr(route, "path", "unknown"))
+        await run_in_threadpool(
+            logger.warning, "access.scope.denied %s %s", request.method, getattr(route, "path", "unknown")
+        )
         raise HTTPException(403, "未声明数据范围或缺少组织授权")
     request.state.identity_only = f"{request.method} {route.path}" in IDENTITY

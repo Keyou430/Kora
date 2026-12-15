@@ -85,7 +85,9 @@ async def save_policy(db, org, role, payload):
     db.add_all(AccessGrant(**key, code=code) for code in payload.permissions if code not in FIXED)
 
 
-@router.put("/matrix/{role}")
+@router.put("/matrix/{role}",
+    responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}, 422: {"description": "参数无效"}},
+)
 async def update_matrix(role: str, payload: RoleChange, db: DbSession, ctx: Manage):
     current = await validate_grants(db, role, ctx, payload)
     if payload.revision != current["revision"]:

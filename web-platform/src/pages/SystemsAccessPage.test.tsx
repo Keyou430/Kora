@@ -80,6 +80,7 @@ function createService(
       ],
       permissions: [
         { code: "org:read", description: "查看组织", assignable: true },
+        { code: "projects:read", description: "查看项目", assignable: true },
         {
           code: "system:root",
           description: "平台固定权限",
@@ -175,10 +176,11 @@ describe("SystemsAccessPage", () => {
 
     expect(await screen.findByText("采购方案")).toBeInTheDocument();
     expect(service.openSystem).toHaveBeenCalledWith("docs");
+    expect(service.getSystemWorkspace).toHaveBeenCalledWith("docs");
     window.history.replaceState({}, "", "/");
   });
 
-  it("lets only admin edit manager and keeps fixed permissions locked", async () => {
+  it("lets admin add a permission to manager and keeps fixed permissions locked", async () => {
     const service = createService();
     render(
       <SystemsAccessPage
@@ -190,7 +192,9 @@ describe("SystemsAccessPage", () => {
     );
 
     await screen.findByRole("heading", { name: "manager" });
-    const checkbox = screen.getAllByRole("checkbox", { name: /org:read/ })[0];
+    const checkbox = screen.getAllByRole("checkbox", {
+      name: /projects:read/,
+    })[0];
     expect(
       screen.getAllByRole("checkbox", { name: /system:root/ })[0],
     ).toBeDisabled();
@@ -200,7 +204,7 @@ describe("SystemsAccessPage", () => {
     );
     await waitFor(() =>
       expect(service.updateRole).toHaveBeenCalledWith("manager", {
-        permissions: [],
+        permissions: ["org:read", "projects:read"],
         scope: "DEPARTMENT",
         revision: 2,
       }),
@@ -225,6 +229,197 @@ describe("SystemsAccessPage", () => {
       await screen.findByText("请先选择组织后再管理系统与权限。"),
     ).toBeInTheDocument();
     expect(service.getAccessMatrix).not.toHaveBeenCalled();
+  });
+
+  it("allows org_admin to inspect roles without edit controls", async () => {
+    const service = createService();
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="org_admin"
+        section="access"
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "manager" });
+    expect(
+      screen.getAllByRole("checkbox", { name: /projects:read/ })[0],
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "保存角色权限" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides access matrix from a user and does not request it", async () => {
+    const service = createService();
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="user"
+        section="access"
+      />,
+    );
+
+    expect(
+      await screen.findByText("只有组织管理员可以查看角色权限。"),
+    ).toBeInTheDocument();
+    expect(service.getAccessMatrix).not.toHaveBeenCalled();
+  });
+
+  it("switches selected roles and filters permission descriptions", async () => {
+    const service = createService();
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="admin"
+        section="access"
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "manager" });
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "选择角色" }),
+      "admin",
+    );
+    expect(await screen.findByRole("heading", { name: "admin" })).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole("searchbox"), "固定权限");
+    expect(screen.getByRole("checkbox", { name: /system:root/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /projects:read/ })).toBeNull();
+  });
+
+  it("keeps disabled systems unavailable for opening", async () => {
+    const service = createService({
+      listSystems: vi.fn(async () => ({
+        items: [
+          {
+            code: "docs",
+            name: "知识中心",
+            category: "协作",
+            path: "/systems?code=docs",
+            enabled: false,
+            description: "组织知识",
+          },
+        ],
+      })),
+    });
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="user"
+        section="systems"
+      />,
+    );
+
+    expect(await screen.findByText("已停用")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开工作台" })).toBeDisabled();
+  });
+
+  it("toggles system availability and updates the displayed state", async () => {
+    const service = createService({
+      manageSystems: vi.fn(async () => ({
+        items: [
+          {
+            code: "docs",
+            name: "知识中心",
+            category: "协作",
+            path: "/systems?code=docs",
+            enabled: true,
+            description: "组织知识",
+          },
+        ],
+      })),
+    });
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="org_admin"
+        permissions={["systems:manage"]}
+        section="systems"
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "停用" }));
+    expect(service.updateSystem).toHaveBeenCalledWith("docs", false);
+    expect(await screen.findByText("已停用")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "启用" })).toBeInTheDocument();
+  });
+
+  it("shows authorization errors when opening a system fails", async () => {
+    const forbidden = Object.assign(new Error("forbidden"), { status: 403 });
+    const service = createService({
+      openSystem: vi.fn(async () => {
+        throw forbidden;
+      }),
+    });
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="user"
+        section="systems"
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开工作台" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "没有该系统的访问权限",
+    );
+    expect(service.getSystemWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("reports workspace load failures after open authorization succeeds", async () => {
+    const failure = Object.assign(new Error("offline"), { status: 500 });
+    const service = createService({
+      getSystemWorkspace: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="user"
+        section="systems"
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开工作台" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "打开系统失败，请稍后重试",
+    );
+    expect(service.openSystem).toHaveBeenCalledWith("docs");
+  });
+
+  it("shows a save error for non-conflict failures", async () => {
+    const failure = Object.assign(new Error("offline"), { status: 500 });
+    const service = createService({
+      updateRole: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+    render(
+      <SystemsAccessPage
+        service={service}
+        organizationId={2}
+        role="admin"
+        section="access"
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "manager" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "保存角色权限" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "保存失败，请稍后重试",
+    );
+    expect(service.getAccessMatrix).toHaveBeenCalledOnce();
   });
 
   it("reloads the access matrix after a revision conflict", async () => {

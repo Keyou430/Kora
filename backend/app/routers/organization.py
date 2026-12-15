@@ -661,7 +661,9 @@ async def update_placements_batch(
     return await structure_snapshot(db, context)
 
 
-@router.patch("/members/{membership_id}", response_model=OrganizationStructureResponse)
+@router.patch("/members/{membership_id}", response_model=OrganizationStructureResponse,
+    responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}, 422: {"description": "参数无效"}},
+)
 async def update_member(
     membership_id: int,
     payload: OrganizationMemberUpdate,

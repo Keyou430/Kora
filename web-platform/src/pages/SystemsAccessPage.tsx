@@ -30,7 +30,7 @@ export function SystemsAccessPage({
   role,
   permissions = [],
   section,
-}: Props) {
+}: Readonly<Props>) {
   const [systems, setSystems] = useState<SystemItem[]>([]);
   const [matrix, setMatrix] = useState<AccessMatrix | null>(null);
   const [workspace, setWorkspace] = useState<{
@@ -49,6 +49,20 @@ export function SystemsAccessPage({
   const canManageSystems =
     normalizedRole === "admin" || permissions.includes("systems:manage");
 
+  const loadSystems = useCallback(async () => {
+    const response = canManageSystems
+      ? await service.manageSystems()
+      : await service.listSystems();
+    setSystems(response.items);
+    const code = new URLSearchParams(window.location.search).get("code");
+    const item = response.items.find((entry) => entry.enabled && entry.code === code);
+    if (item) {
+      await service.openSystem(item.code);
+      const data = await service.getSystemWorkspace(item.code);
+      setWorkspace({ name: item.name, data });
+    }
+  }, [canManageSystems, service]);
+
   const load = useCallback(async () => {
     setWorkspace(null);
     if (!organizationId) {
@@ -61,23 +75,7 @@ export function SystemsAccessPage({
     setError("");
     try {
       if (section === "systems") {
-        const response = canManageSystems
-          ? await service.manageSystems()
-          : await service.listSystems();
-        setSystems(response.items);
-
-        const code =
-          typeof window === "undefined"
-            ? null
-            : new URLSearchParams(window.location.search).get("code");
-        const item = code
-          ? response.items.find((entry) => entry.code === code)
-          : undefined;
-        if (item) {
-          await service.openSystem(item.code);
-          const data = await service.getSystemWorkspace(item.code);
-          setWorkspace({ name: item.name, data });
-        }
+        await loadSystems();
       } else {
         if (!canViewRoles) {
           setError("只有组织管理员可以查看角色权限。");
@@ -94,7 +92,7 @@ export function SystemsAccessPage({
     } finally {
       setLoading(false);
     }
-  }, [canManageSystems, canViewRoles, organizationId, section, service]);
+  }, [loadSystems, canViewRoles, organizationId, section, service]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -111,6 +109,9 @@ export function SystemsAccessPage({
       window.history.replaceState({}, "", opened.path);
       const data = await service.getSystemWorkspace(item.code);
       setWorkspace({ name: item.name, data });
+      window.requestAnimationFrame(() =>
+        document.querySelector(".systems-workspace")?.scrollIntoView?.({ block: "start" }),
+      );
     } catch (requestError) {
       setError(
         errorStatus(requestError) === 403
@@ -202,7 +203,7 @@ export function SystemsAccessPage({
           <h1 id="systems-access-title">
             {section === "systems" ? "子系统入口" : "授权管理"}
           </h1>
-          <p>配置只对当前组织生效。切换组织后请重新核对授权。</p>
+          <p>当前组织的授权和入口设置独立生效。</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading}>
           刷新
@@ -214,8 +215,8 @@ export function SystemsAccessPage({
           {error}
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
-      {loading && <p role="status">正在加载…</p>}
+      {notice && <output>{notice}</output>}
+      {loading && <output>正在加载…</output>}
 
       {section === "systems" && !loading && !error && (
         <SystemsSection
@@ -257,7 +258,7 @@ function SystemsSection({
   onOpen,
   onToggle,
   onQueryChange,
-}: {
+}: Readonly<{
   systems: SystemItem[];
   canManage: boolean;
   busy: string;
@@ -266,13 +267,23 @@ function SystemsSection({
   onOpen: (item: SystemItem) => void;
   onToggle: (item: SystemItem) => void;
   onQueryChange: (value: string) => void;
-}) {
+}>) {
   if (systems.length === 0) {
     return <p>当前组织暂无可用系统入口。</p>;
   }
 
   return (
     <>
+      <p className="systems-scope-note">
+        按业务领域查找已授权的工作项、项目和知识资料，也可直接办理。本页不连接外部 CRM、ERP。
+      </p>
+      {workspace && (
+        <WorkspacePanel
+          workspace={workspace}
+          query={workspaceQuery}
+          onQueryChange={onQueryChange}
+        />
+      )}
       <section className="systems-grid" aria-label="子系统列表">
         {systems.map((item) => (
           <article className="systems-card" key={item.code}>
@@ -311,17 +322,6 @@ function SystemsSection({
         ))}
       </section>
 
-      <p className="systems-scope-note">
-        工作台聚合本组织内可读取的工作项、项目和知识条目，可按关键词筛选。
-        它不连接外部 CRM、ERP 等业务系统。
-      </p>
-      {workspace && (
-        <WorkspacePanel
-          workspace={workspace}
-          query={workspaceQuery}
-          onQueryChange={onQueryChange}
-        />
-      )}
     </>
   );
 }
@@ -330,11 +330,11 @@ function WorkspacePanel({
   workspace,
   query,
   onQueryChange,
-}: {
+}: Readonly<{
   workspace: { name: string; data: SystemWorkspace };
   query: string;
   onQueryChange: (value: string) => void;
-}) {
+}>) {
   const workItems: WorkspaceItem[] = workspace.data.work_items.map((item) => ({
     key: String(item.id),
     title: item.title,
@@ -376,7 +376,7 @@ function WorkspacePanel({
         </nav>
       )}
       <label className="systems-workspace-search">
-        筛选聚合内容
+        <span>筛选聚合内容</span>
         <input
           type="search"
           value={query}
@@ -395,11 +395,11 @@ function WorkspaceList({
   title,
   items,
   filter,
-}: {
+}: Readonly<{
   title: string;
   items: WorkspaceItem[];
   filter: string;
-}) {
+}>) {
   const query = filter.trim().toLocaleLowerCase();
   const filtered = items.filter((item) =>
     `${item.title} ${item.meta} ${item.description}`
@@ -436,27 +436,27 @@ function AccessSection({
   saving,
   onRoleChange,
   onSave,
-}: {
+}: Readonly<{
   matrix: AccessMatrix;
   selectedRole: string;
   editable: boolean;
   saving: boolean;
   onRoleChange: (value: string) => void;
   onSave: (permissions: string[], scope: AccessRole["scope"]) => void;
-}) {
+}>) {
   const role = matrix.roles.find((item) => item.name === selectedRole);
   return (
     <>
       <p className="systems-scope-note">
-        <strong>数据范围说明</strong>　组织：本组织全部数据；部门：所属部门数据；
-        个人：本人数据；拒绝：DENY，拒绝访问。
+        <strong>数据范围说明</strong>　成员数据可限定为本组织、当前有效部门或本人。
+        拒绝访问将停用业务权限。共享资料与审批任务还需单独授权。
       </p>
       {!matrix.roles.length ? (
         <p>当前组织暂无可管理角色。</p>
       ) : (
         <>
           <label className="systems-role-picker">
-            选择角色
+            <span>选择角色</span>
             <select
               value={selectedRole}
               onChange={(event) => onRoleChange(event.target.value)}
@@ -490,13 +490,13 @@ function RoleEditor({
   editable,
   saving,
   onSave,
-}: {
+}: Readonly<{
   role: AccessRole;
   matrix: AccessMatrix;
   editable: boolean;
   saving: boolean;
   onSave: (permissions: string[], scope: AccessRole["scope"]) => void;
-}) {
+}>) {
   const [permissions, setPermissions] = useState(role.permissions);
   const [scope, setScope] = useState(role.scope);
   const [search, setSearch] = useState("");
@@ -519,7 +519,7 @@ function RoleEditor({
         </span>
       </header>
       <label className="systems-scope-select">
-        数据范围
+        <span>数据范围</span>
         <select
           value={scope}
           disabled={!editable || saving}
@@ -534,7 +534,7 @@ function RoleEditor({
         </select>
       </label>
       <label className="systems-permission-search">
-        搜索权限
+        <span>搜索权限</span>
         <input
           type="search"
           value={search}
@@ -544,8 +544,10 @@ function RoleEditor({
       </label>
       <div className="systems-permissions">
         {visiblePermissions.map((permission) => (
-          <label key={permission.code} title={permission.description}>
+          <label key={permission.code} htmlFor={permission.code} title={permission.description}>
             <input
+              id={permission.code}
+              aria-label={permission.code + " " + permission.description}
               type="checkbox"
               checked={permissions.includes(permission.code)}
               disabled={!editable || !permission.assignable || saving}

@@ -136,3 +136,26 @@ async def test_default_lifetimes_and_rotation(team, client):
     assert (await client.post("/api/auth/refresh", json=refresh)).status_code == 200
     assert (await client.post("/api/auth/refresh", json=refresh)).status_code == 401
     assert (await client.get(ME)).status_code == 401
+
+
+def test_upgrade_and_downgrade_do_not_discard_organization_policies(tmp_path, monkeypatch):
+    import sqlite3
+    from alembic import command
+    from alembic.config import Config
+    from app.config import get_settings
+
+    db_path = tmp_path / "isolated.sqlite"
+    monkeypatch.setattr(get_settings(), "database_url", "sqlite+aiosqlite:///" + db_path.as_posix())
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("INSERT INTO system_settings VALUES (?, ?, ?)", (9, "oa", False))
+    with pytest.raises(RuntimeError, match="禁止直接降级"):
+        command.downgrade(cfg, "-1")
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("SELECT enabled FROM system_settings").fetchall() == [(0,)]
+        conn.execute("DELETE FROM system_settings WHERE organization_id = ?", (9,))
+    command.downgrade(cfg, "-1")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM access_grants").fetchone() == (0,)

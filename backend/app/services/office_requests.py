@@ -24,8 +24,10 @@ from app.services.office_commands import begin, finish, notify
 from app.models.office_business import BusinessDetail, OfficeBudget, OfficeAsset, AssetAssignment
 
 
+OFFICE_REVIEW = "office:review"
+
 def reviewers(org):
-    return eligible(org, "office:review")
+    return eligible(org, OFFICE_REVIEW)
 
 
 async def resolve_chain(db: AsyncSession, ctx: OrganizationContext, levels: int) -> list[int]:
@@ -60,12 +62,12 @@ def allowed(ctx, row, steps, tasks=None):
         return {"draft": ["edit", "submit"], "rejected": ["resubmit"]}.get(row.status, ["view"])
     if tasks is not None:
         mine = flow.current_task(tasks, actor)
-        if mine and mine.action == "approve" and has_permission(ctx.membership, "office:review"):
+        if mine and mine.action == "approve" and has_permission(ctx.membership, OFFICE_REVIEW):
             return ["approve", "reject"]
         if mine or any(t.member_id == actor and t.decided_at for t in tasks):
             return ["view"]
         return []
-    if has_permission(ctx.membership, "office:review"):
+    if has_permission(ctx.membership, OFFICE_REVIEW):
         if any(s.reviewer_id == actor and s.status == "active" for s in steps):
             return ["approve", "reject"]
         if any(s.reviewer_id == actor and s.decided_at for s in steps):

@@ -152,7 +152,9 @@ async def list_users(
     )
 
 
-@router.post("", response_model=UserResponse, status_code=201, summary="Create a platform user")
+@router.post("", response_model=UserResponse, status_code=201, summary="Create a platform user",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def create_user(
     payload: UserCreate, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:
@@ -211,26 +213,30 @@ async def get_user(user_id: int, db: DbSession, context: UsersReadContext) -> Us
     return user_response(user, membership, role)
 
 
-@router.put("/{user_id}", response_model=UserResponse, summary="Update a user")
+def editable_changes(admin, user, membership, role, payload):
+    changes = payload.model_dump(exclude_unset=True)
+    if admin.role.name == "admin":
+        return changes
+    # 组织管理员只能改变本公司成员状态，不能写入跨组织共享的账号资料。
+    if role.name == "admin" or user.username == get_settings().admin_username:
+        raise HTTPException(403, "Platform administrators are protected")
+    if set(changes) - {"is_active"}:
+        raise HTTPException(403, "Organization admins cannot edit global user fields")
+    if changes.get("is_active") is not None:
+        membership.is_active = changes["is_active"]
+    return {}
+
+
+@router.put("/{user_id}", response_model=UserResponse, summary="Update a user",
+    responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def update_user(
     payload: UserUpdate, user_id: int, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:
     user, membership, role = await get_user_membership_or_404(
         db, user_id, admin.organization_id, for_update=True
     )
-    if admin.role.name != "admin" and (role.name == "admin" or user.username == get_settings().admin_username):
-        raise HTTPException(status_code=403, detail="Platform administrators are protected")
-    changes = payload.model_dump(exclude_unset=True)
-    # 这些字段属于全局用户，会影响该用户在其他组织的账号状态或资料。
-    if admin.role.name != "admin":
-        unsupported = set(changes) - {"is_active"}
-        if unsupported:
-            raise HTTPException(status_code=403, detail="Organization admins cannot edit global user fields")
-        if changes.get("is_active") is False:
-            membership.is_active = False
-        elif changes.get("is_active") is True:
-            membership.is_active = True
-        changes = {}
+    changes = editable_changes(admin, user, membership, role, payload)
     if changes.get("is_active") is False:
         if user_id == admin.user_id:
             raise HTTPException(
@@ -254,7 +260,9 @@ async def update_user(
     return user_response(user, membership, role)
 
 
-@router.delete("/{user_id}", status_code=204, summary="Soft-delete a user")
+@router.delete("/{user_id}", status_code=204, summary="Soft-delete a user",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def delete_user(user_id: int, db: DbSession, admin: OrgAdminContext) -> None:
     if user_id == admin.user_id:
         raise HTTPException(status_code=400, detail="Administrators cannot deactivate themselves")
@@ -278,7 +286,9 @@ async def delete_user(user_id: int, db: DbSession, admin: OrgAdminContext) -> No
     await db.commit()
 
 
-@router.put("/{user_id}/roles", response_model=UserResponse, summary="Assign a role")
+@router.put("/{user_id}/roles", response_model=UserResponse, summary="Assign a role",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def assign_role(
     payload: RoleAssignment, user_id: int, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:

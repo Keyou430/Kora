@@ -19,7 +19,7 @@
 .systems-scope-select select { min-width: 190px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; color: var(--ink); }
 .systems-permissions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 8px; margin-bottom: 14px; }
 .systems-permissions label { display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
-.systems-permissions input { margin-top: 3px; accent-color: var(--blue); }
+.hx .systems-permissions input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 18px; margin: 2px 0 0; accent-color: var(--blue); }
 .systems-permissions strong,.systems-permissions small { display: block; overflow-wrap: anywhere; }
 .systems-permissions strong { font-size: 13px; }
 .systems-permissions small { margin-top: 3px; color: var(--muted); line-height: 1.45; }
@@ -37,3 +37,10 @@
 .systems-workspace-actions a { display: inline-flex; align-items: center; min-height: 36px; padding: 7px 11px; border: 1px solid var(--blue-line,#cbdafa); border-radius: 7px; color: var(--blue); text-decoration: none; }
 .systems-workspace-actions a:hover { background: var(--blue-soft,#eef4ff); }
 @media(max-width:600px){.systems-card,.systems-role{padding:14px}.systems-role>header{align-items:flex-start;flex-direction:column}.systems-scope-select{align-items:flex-start;flex-direction:column}.systems-scope-select select{width:100%}}
+
+.systems-permissions label > span { min-width: 0; }
+.systems-permission-search { margin: 15px 0; }
+.systems-workspace { margin-bottom: 18px; scroll-margin-top: 24px; }
+.systems-card { display: flex; flex-direction: column; gap: 10px; }
+.systems-card .systems-actions { margin-top: auto; }
+.systems-card h2, .systems-card p { margin: 0; }

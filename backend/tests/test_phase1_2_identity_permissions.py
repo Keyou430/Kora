@@ -105,3 +105,15 @@ async def test_org_admin_http_guards_and_organization_approval_settings(client, 
     )
     assert settings.status_code == 200, settings.text
     assert settings.json()["approval_levels"] == 2
+
+    assert (await client.get("/api/access/matrix", headers=org_headers)).status_code == 200
+    assert (await client.put(
+        "/api/access/matrix/user", headers=org_headers,
+        json={"permissions": [], "scope": "SELF", "revision": 0},
+    )).status_code == 403
+    local_path = f"/api/users/{member.json()['id']}"
+    blocked = await client.put(local_path, headers=org_headers, json={"display_name": "全局更名"})
+    assert blocked.status_code == 403
+    disabled = await client.put(local_path, headers=org_headers, json={"is_active": False})
+    assert disabled.status_code == 200
+    assert disabled.json()["is_active"] is False
