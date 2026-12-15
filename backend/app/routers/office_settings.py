@@ -15,11 +15,12 @@ from app.schemas.office_flow import Kind, Preview, Template, Scope
 router = APIRouter(prefix="/api/office/settings", tags=["Office Settings"])
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 ReadContext = Annotated[OrganizationContext, Depends(require_permission("org:read"))]
-AdminContext = Annotated[OrganizationContext, Depends(require_permission("org:admin"))]
+TemplateManager = Annotated[OrganizationContext, Depends(require_permission("workflow:manage"))]
+TemplatePublisher = Annotated[OrganizationContext, Depends(require_permission("workflow:publish"))]
 
 
 @router.get("/flows")
-async def list_flows(db: DbSession, context: AdminContext, kind: Kind, unit_id: int = 0):
+async def list_flows(db: DbSession, context: TemplateManager, kind: Kind, unit_id: int = 0):
     rows = await flows.versions(db, context.organization_id, kind, unit_id)
     return {
         "revision": rows[0].revision if rows else 0,
@@ -29,22 +30,22 @@ async def list_flows(db: DbSession, context: AdminContext, kind: Kind, unit_id: 
 
 
 @router.post("/flows/draft")
-async def save_draft(data: Template, db: DbSession, context: AdminContext):
+async def save_draft(data: Template, db: DbSession, context: TemplateManager):
     return await flows.save(db, context, data, "draft")
 
 
 @router.post("/flows/publish")
-async def publish(data: Template, db: DbSession, context: AdminContext):
+async def publish(data: Template, db: DbSession, context: TemplatePublisher):
     return await flows.save(db, context, data, "published")
 
 
 @router.post("/flows/disable")
-async def disable(data: Scope, db: DbSession, context: AdminContext):
+async def disable(data: Scope, db: DbSession, context: TemplateManager):
     return await flows.save(db, context, data, "disabled")
 
 
 @router.post("/flows/preview")
-async def preview(data: Preview, db: DbSession, context: AdminContext):
+async def preview(data: Preview, db: DbSession, context: TemplateManager):
     org = context.organization_id
     await flows.validate_definition(db, org, data)
     unit = await flows.unit_of(db, org, data.applicant_id)
@@ -67,7 +68,7 @@ async def get_approval_settings(db: DbSession, context: ReadContext):
 
 
 @router.put("/approvals", response_model=ApprovalSettings)
-async def set_approval_settings(payload: ApprovalSettings, db: DbSession, context: AdminContext):
+async def set_approval_settings(payload: ApprovalSettings, db: DbSession, context: TemplateManager):
     setting = await db.get(OfficeSetting, context.organization_id)
     if setting is None:
         setting = OfficeSetting(

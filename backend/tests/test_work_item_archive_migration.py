@@ -77,7 +77,7 @@ def test_migrations_upgrade_a_fresh_sqlite_database_to_head(
             )
         }
 
-    assert version == ("20261214_0032",)
+    assert version == ("20261215_0033",)
     assert {"flow_templates", "flow_runs", "flow_tasks"}.issubset(flow_tables)
     assert {
         "office_requests",

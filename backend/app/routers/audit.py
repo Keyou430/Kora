@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.data_scope import actor_filter
 from app.auth.dependencies import OrganizationContext, require_permission
 from app.database import get_db
 from app.models import AuditEvent
@@ -50,7 +51,7 @@ async def list_audit_events(
     actor_user_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> AuditEventListResponse:
     statement = select(AuditEvent).where(
-        AuditEvent.organization_id == context.organization_id
+        actor_filter(context, AuditEvent.organization_id, AuditEvent.actor_user_id)
     )
     if cursor is not None:
         statement = statement.where(AuditEvent.id < cursor)

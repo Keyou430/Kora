@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.data_scope import member_filter
 from app.auth.dependencies import CurrentUser, OrganizationContext, has_permission, require_permission
 from app.config import get_settings
 from app.database import get_db
@@ -740,7 +741,7 @@ async def list_knowledge_members(
             select(OrganizationMembership, User)
             .join(User, User.id == OrganizationMembership.user_id)
             .where(
-                OrganizationMembership.organization_id == context.organization_id,
+                member_filter(context, OrganizationMembership.organization_id, OrganizationMembership.id),
                 OrganizationMembership.is_active.is_(True),
                 or_(
                     OrganizationMembership.expires_at.is_(None),

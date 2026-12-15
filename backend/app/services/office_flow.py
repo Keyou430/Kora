@@ -12,11 +12,10 @@ from app.models import (
     OrganizationPlacement as Place,
     User,
     Role,
-    RolePermission,
-    Permission,
 )
 from app.models.office_flow import FlowTemplate as T
 from app.schemas.office_flow import FlowNode, TAIL
+from app.auth.data_scope import membership_permission
 from app.services.audit import record_audit
 
 
@@ -28,15 +27,13 @@ def eligible(org, permission="office:apply"):
     return (
         select(M.id)
         .join(User, User.id == M.user_id)
-        .join(RolePermission, RolePermission.role_id == M.role_id)
-        .join(Permission, Permission.id == RolePermission.permission_id)
         .where(
             M.organization_id == org,
             M.is_active,
             User.is_active,
             M.member_type == "internal",
             or_(M.expires_at.is_(None), M.expires_at > func.now()),
-            Permission.code.in_([permission, "*"]),
+            membership_permission(permission),
         )
         .distinct()
     )

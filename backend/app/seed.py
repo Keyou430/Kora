@@ -9,6 +9,7 @@ from app.services.organization_structure import ensure_organization_structure
 
 DEFAULT_ROLES = {
     "admin": ["*"],
+    "org_admin": ["org:admin"],
     "manager": ["users:read", "content:*"],
     "user": ["profile:own", "content:own"],
     "guest": ["knowledge:read"],
@@ -56,10 +57,23 @@ DEFAULT_PERMISSIONS = {
     "pipeline:observe": "Observe pipeline operational metadata",
     "decisions:read": "Read owned dashboard decisions",
     "decisions:decide": "Decide owned dashboard decisions",
+    "systems:read": "Read available systems",
+    "systems:manage": "Manage organization system templates",
+    "systems:access": "Access available systems",
+    "roles:read": "Read role definitions",
+    "roles:manage": "Manage platform role definitions",
+    "permissions:read": "Read permission grants",
+    "permissions:assign": "Assign platform permissions",
+    "data_scope:read": "Read data scope settings",
+    "data_scope:manage": "Manage data scope settings",
+    "workflow:manage": "Manage organization workflow templates",
+    "workflow:publish": "Publish organization workflow templates",
 }
 DEFAULT_ROLE_PERMISSIONS = {
     "admin": tuple(DEFAULT_PERMISSIONS),
     "manager": (
+        "systems:read",
+        "systems:access",
         "office:apply",
         "office:review",
         "users:read",
@@ -97,6 +111,8 @@ DEFAULT_ROLE_PERMISSIONS = {
         "decisions:decide",
     ),
     "user": (
+        "systems:read",
+        "systems:access",
         "office:apply",
         "office:review",
         "chat:use",
@@ -129,6 +145,20 @@ DEFAULT_ROLE_PERMISSIONS = {
         "chat:use",
         "knowledge:read",
         "experience:read",
+    ),
+    "org_admin": (
+        "office:apply", "office:review", "office:reassign", "chat:use",
+        "chat:route", "knowledge:read", "knowledge:write", "knowledge:share",
+        "knowledge:govern", "knowledge:ops", "experience:read", "experience:write",
+        "audit:read", "members:invite", "agent:admin", "org:admin", "org:read",
+        "portal:read", "portal:manage", "work_items:read", "work_items:write",
+        "users:read", "profile:read", "memory:read", "memory:write", "skills:read",
+        "skills:write", "skills:review", "skills:publish", "projects:read",
+        "projects:write", "projects:manage", "skills:share", "skills:govern",
+        "reminders:read", "reminders:write", "pipeline:read", "pipeline:write",
+        "pipeline:run", "pipeline:observe", "decisions:read", "decisions:decide",
+        "systems:read", "systems:manage", "systems:access", "roles:read",
+        "permissions:read", "data_scope:read", "workflow:manage", "workflow:publish",
     ),
 }
 

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select, or_, func
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, has_permission
@@ -13,13 +13,11 @@ from app.models import (
     OrganizationPlacement,
     OrganizationMembership,
     User,
-    RolePermission,
-    Permission,
 )
 from app.schemas.office import RequestView, BusinessInput
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
-from app.services.office_flow import chosen
+from app.services.office_flow import chosen, eligible
 from app.services import flow_actions as flow
 from app.models.office_flow import FlowRun, FlowTask
 from app.services.office_commands import begin, finish, notify
@@ -27,21 +25,7 @@ from app.models.office_business import BusinessDetail, OfficeBudget, OfficeAsset
 
 
 def reviewers(org):
-    m = OrganizationMembership
-    return (
-        select(m.id)
-        .join(User, User.id == m.user_id)
-        .join(RolePermission, RolePermission.role_id == m.role_id)
-        .join(Permission, Permission.id == RolePermission.permission_id)
-        .where(
-            m.organization_id == org,
-            m.is_active,
-            User.is_active,
-            m.member_type == "internal",
-            or_(m.expires_at.is_(None), m.expires_at > func.now()),
-            Permission.code.in_(["office:review", "*"]),
-        )
-    )
+    return eligible(org, "office:review")
 
 
 async def resolve_chain(db: AsyncSession, ctx: OrganizationContext, levels: int) -> list[int]:

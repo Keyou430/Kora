@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     web_concurrency: int = Field(default=1, ge=1)
     jwt_secret_key: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
-    refresh_token_expire_days: int = 7
+    access_token_expire_minutes: int = Field(default=15, gt=0)
+    refresh_token_expire_days: int = Field(default=7, gt=0)
     hermes_profiles_root: Path = Path("./data/hermes-profiles")
     hermes_api_url: str = "http://127.0.0.1:8642"
     hermes_knowledge_api_url: str = "http://127.0.0.1:8643"
@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: float = Field(default=10.0, gt=0)
     upload_dir: Path = Path("./uploads")
     cors_origins: list[str] = ["http://localhost:5173"]
-    single_user_mode: bool = True
+    single_user_mode: bool = False
     admin_username: str = "admin"
     admin_password: str = "admin123"
     admin_email: str = "admin@example.com"

@@ -1,3 +1,4 @@
+from app.models.access import AccessGrant, AccessPolicy, SystemSetting
 from app.models.entities import (
     AuditEvent,
     ChannelIdentity,
@@ -67,6 +68,9 @@ __all__ = [
     "ApprovalStep", "LeaveDetail", "OfficeCommand", "OfficeMessage", "OfficeRequest",
     "BusinessDetail", "OfficeAsset", "OfficeBudget", "OfficeAttendance", "AssetAssignment",
     "OfficeControlledAttachment", "OfficeClockEvent",
+    "AccessGrant",
+    "AccessPolicy",
+    "SystemSetting",
     "AuditEvent",
     "ChannelIdentity",
     "ChatSession",

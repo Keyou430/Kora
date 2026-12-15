@@ -3,16 +3,19 @@ from contextlib import asynccontextmanager
 from contextlib import suppress
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.encoders import jsonable_encoder
 
+from app.auth.route_scope import enforce_declaration
 from app.config import get_settings
 from app.database import SessionLocal, engine
 from app.routers import (
+    access,
+    systems,
     audit,
     auth,
     chat,
@@ -89,6 +92,7 @@ def docs_urls(expose: bool) -> dict[str, str | None]:
 
 
 app = FastAPI(
+    dependencies=[Depends(enforce_declaration)],
     title=settings.app_name,
     version="0.1.0",
     description=(
@@ -191,6 +195,8 @@ async def ready() -> JSONResponse:
 
 for route in (
     auth.router,
+    access.router,
+    systems.router,
     portal.enterprise_router,
     portal.dashboard_router,
     organization.router,

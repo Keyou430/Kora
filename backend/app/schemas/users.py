@@ -5,7 +5,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.schemas.auth import UserResponse
 
 
-RoleName = Literal["admin", "manager", "user"]
+RoleName = Literal["admin", "org_admin", "manager", "user", "guest"]
 
 
 class UserCreate(BaseModel):

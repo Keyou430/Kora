@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.auth.data_scope import effective_codes, resolve_policy
+from app.models.access import AccessPolicy
 from app.auth.security import decode_token
 from app.config import get_settings
 from app.database import get_db
@@ -95,6 +97,7 @@ async def get_current_organization_context(
     claims: TokenClaims,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    request: Request = None,
 ) -> OrganizationContext:
     organization_id = (
         user.default_organization_id
@@ -104,8 +107,13 @@ async def get_current_organization_context(
     if organization_id is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active organization")
     now = datetime.now(UTC)
-    membership = await db.scalar(
-        select(OrganizationMembership)
+    # 组织策略与成员同查，无覆盖时不增加访问数据库的次数。
+    rows = await db.execute(
+        select(OrganizationMembership, AccessPolicy)
+        .outerjoin(AccessPolicy, (
+            (AccessPolicy.organization_id == OrganizationMembership.organization_id)
+            & (AccessPolicy.role_id == OrganizationMembership.role_id)
+        ))
         .join(Organization, Organization.id == OrganizationMembership.organization_id)
         .options(
             joinedload(OrganizationMembership.organization),
@@ -125,8 +133,11 @@ async def get_current_organization_context(
             ),
         )
     )
-    if membership is None:
+    record = rows.one_or_none()
+    if record is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active organization")
+    membership, policy = record
+    await resolve_policy(db, membership, policy, identity_only=bool(request and getattr(request.state, "identity_only", False)))
     return OrganizationContext(user=user, membership=membership)
 
 
@@ -145,11 +156,7 @@ CurrentMembership = Annotated[OrganizationMembership, Depends(get_current_member
 
 
 def has_permission(membership: OrganizationMembership, permission: str) -> bool:
-    available = {
-        link.permission.code
-        for link in membership.role.permission_links
-        if link.permission is not None
-    }
+    available = effective_codes(membership)
     return "*" in available or permission in available
 
 
@@ -161,6 +168,9 @@ def organization_id_for(user: User) -> int:
 
 
 def require_permission(*required_permissions: str) -> Callable:
+    if not required_permissions:
+        raise ValueError("必须配置权限码")
+
     async def dependency(context: CurrentOrganizationContext) -> OrganizationContext:
         if not all(
             has_permission(context.membership, permission)

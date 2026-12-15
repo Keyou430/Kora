@@ -7,6 +7,7 @@ from sqlalchemy import case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.auth.data_scope import effective_codes
 from app.auth.dependencies import CurrentOrganizationContext, OrganizationContext
 from app.auth.security import create_token, decode_token, verify_password
 from app.config import get_settings
@@ -126,11 +127,7 @@ async def issue_token_pair(
 
 def current_user_response(context: OrganizationContext) -> UserResponse:
     user = context.user
-    permissions = sorted({
-        link.permission.code
-        for link in context.role.permission_links
-        if link.permission is not None
-    })
+    permissions = sorted(effective_codes(context.membership))
     return UserResponse.model_validate(
         {
             "id": user.id,

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.data_scope import member_filter
 from app.auth.dependencies import OrganizationContext, has_permission, require_permission
 from app.database import get_db
 from app.models import OrganizationMembership, OrganizationPlacement, WorkItem, WorkItemEvent
@@ -60,7 +61,7 @@ async def visible_work_item(
 ) -> WorkItem:
     filters = [
         WorkItem.id == work_item_id,
-        WorkItem.organization_id == context.organization_id,
+        member_filter(context, WorkItem.organization_id, WorkItem.assignee_membership_id),
     ]
     if not can_manage_all(context):
         filters.append(WorkItem.assignee_membership_id == context.membership.id)
@@ -144,7 +145,7 @@ async def list_work_items(
     assignee_membership_id: int | None = None,
     unit_id: int | None = None,
 ) -> WorkItemListResponse:
-    filters = [WorkItem.organization_id == context.organization_id]
+    filters = [member_filter(context, WorkItem.organization_id, WorkItem.assignee_membership_id)]
     admin = can_manage_all(context)
     if not admin:
         # Placement is an admin filter only; it never expands a member's task scope.
