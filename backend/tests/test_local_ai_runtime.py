@@ -27,12 +27,14 @@ def test_agent_api_server_allows_web_and_only_lark_cli_mcp() -> None:
         "-m",
         "hermes_mcp.lark_cli_full",
     ]
-    assert servers["hermes-lark-cli"]["env"]["HERMES_HOME"] == str(
-        PROJECT_ROOT / "hermes"
+    # 启动器为当前检出目录动态注入，子进程配置不得以固定路径覆盖。
+    assert {"HERMES_HOME", "PYTHONPATH"}.isdisjoint(servers["hermes-lark-cli"]["env"])
+    env = load_runtime_module()._hermes_environment(
+        home=PROJECT_ROOT / "hermes", port=8642,
+        secrets={"HERMES_API_SERVER_KEY": "test", "DEEPSEEK_API_KEY": "test"},
     )
-    assert servers["hermes-lark-cli"]["env"]["PYTHONPATH"] == str(
-        PROJECT_ROOT / "hermes" / "MCP" / "src"
-    )
+    assert Path(env["HERMES_HOME"]) == PROJECT_ROOT / "hermes"
+    assert Path(env["PYTHONPATH"]) == PROJECT_ROOT / "hermes" / "MCP" / "src"
     assert config["gateway"]["platforms"] == {
         "feishu": {"enabled": False},
         "dingtalk": {"enabled": True},
