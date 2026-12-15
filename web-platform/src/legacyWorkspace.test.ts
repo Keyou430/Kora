@@ -3,7 +3,6 @@ import html from "../index.html?raw";
 
 const getLegacyBootstrap = vi.fn(async () => ({
   portal: {
-    systems: { items: [{ code: "office", name: "办公系统", category: "办公行政类" }] },
     services: { items: ["行政申请", "日程预约"] },
     news: { items: ["首条资讯", { id: 49, title: "部门动态", body: "周报", source: "部门周刊" }] },
     preferences: { system_layouts: { "办公行政类": [{ code: "office", x: 0, y: 0 }] } },
@@ -22,6 +21,14 @@ const prepareAttachment = vi.fn(async () => ({ id: 45, title: "附件", content:
 const login = vi.fn(async () => { throw new Error("登录失败"); });
 const createSession = vi.fn(async () => ({ id: 41, title: "新会话" }));
 const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+const system = {
+  code: "oa",
+  name: "OA 办公",
+  category: "办公行政类",
+  path: "/systems?code=oa",
+  enabled: true,
+  description: "内部办公资料筛选工作台",
+};
 const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 const click = (selector: string) => el(selector).click();
 const tab = (name: string) => click('[data-admin-panel="' + name + '"]');
@@ -36,7 +43,16 @@ beforeAll(async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); disconnect = vi.fn(); });
   vi.stubGlobal("confirm", () => true);
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === "/api/systems")
+      return Response.json({ items: [system] });
+    if (url.pathname === "/api/systems/oa/open")
+      return Response.json(system);
+    if (url.pathname === "/api/systems/oa/workspace")
+      return Response.json({ work_items: [], projects: [], knowledge: [], people: [] });
+    return new Response("{}", { status: 401 });
+  }));
   vi.stubGlobal("GridStack", { init: (_options: unknown, grid: HTMLElement) => ({
     on: (event: string, callback: () => void) => grid.addEventListener(event, callback),
     destroy: vi.fn(),
@@ -116,12 +132,13 @@ test("管理员操作使用当前行的账号并在提交后重新载入", async
 
 test("门户切换分组与服务后保留正确的服务编号", async () => {
   await vi.waitFor(() => expect(getLegacyBootstrap).toHaveBeenCalled());
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/systems"), expect.anything()));
+  await vi.waitFor(() => expect(el("#systemGrid").textContent).toContain("OA 办公"));
   el("#systemGrid .grid-stack").dispatchEvent(new Event("change"));
   click('[data-category="人力组织类"]');
   expect(el('[data-category="人力组织类"]').classList.contains("active")).toBe(true);
   click('[data-category="办公行政类"]');
-  expect(el("#systemGrid").textContent).toContain("办公系统");
-  click("#systemGrid .system-card");
+  expect(el("#systemGrid").textContent).toContain("OA 办公");
   click("#portal-personal .card:nth-child(2) .card-link");
   expect(el("#newsSubGrid").textContent).toContain("部门周刊");
   click("[data-close-news-sub]");
@@ -135,6 +152,7 @@ test("门户切换分组与服务后保留正确的服务编号", async () => {
   expect(button.textContent).toContain("日程预约");
   button.click();
   expect(el("#servicesDetail").textContent).toContain("日程预约");
+  click('.nav-main[data-view="portal"]');
 });
 
 test("新会话创建失败时不添加附件或资料，不误报成功", async () => {
@@ -259,4 +277,18 @@ test("登录失败、注册与改密未接入时分别展示错误，退出后�
   click("#logoutButton");
   await vi.waitFor(() => expect(el("#toast").textContent).toContain("已安全退出"));
   expect(localStorage.getItem("collab-chat-sessions")).toBeNull();
+});
+
+test("旧门户系统卡片打开前复核权限并加载筛选工作台", async () => {
+  click('.nav-main[data-view="portal"]');
+  await vi.waitFor(() => expect(el("#systemGrid").textContent).toContain("OA 办公"));
+  click("#systemGrid .system-card");
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining("/api/systems/oa/open"),
+    expect.objectContaining({ method: "POST" }),
+  ));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining("/api/systems/oa/workspace"),
+    expect.anything(),
+  ));
 });

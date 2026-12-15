@@ -10,6 +10,7 @@ import { OrganizationPage } from "../pages/OrganizationPage";
 import { Brand } from "../pages/OfficeArt";
 import { BusinessPage } from "../pages/BusinessPage";
 import { WorkspaceTools } from "../pages/WorkspaceTools";
+import { SystemsAccessPage } from "../pages/SystemsAccessPage";
 import { InsightsPage, SearchBox } from "../pages/OfficeOverview";
 import { appRoutes } from "./routes";
 import { useCommand, useOfficeQuery } from "../pages/officeHooks";
@@ -86,11 +87,22 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   const { value: companies } = useOfficeQuery(
     useCallback(() => service.organizations(), [service]),
   );
-  const allowed = user.member_type === "internal" && user.permissions.includes("office:apply");
+  const role = user.role.toLowerCase();
+  const canOpenSystems =
+    (user.permissions.includes("systems:read") &&
+      user.permissions.includes("systems:access")) ||
+    role === "admin" ||
+    role === "org_admin";
+  const specialLinks = [
+    ...(canOpenSystems ? ["systems"] : []),
+    ...(role === "admin" || role === "org_admin" ? ["access"] : []),
+  ];
+  const allowed = user.member_type === "internal" && (user.permissions.includes("office:apply") || specialLinks.length > 0);
   const admin = user.permissions.includes("office:reassign");
   const draftKey="kora:draft:"+org+":"+user.membership_id;
   const links = ["portal","inbox","office","messages","services","projects","calendar","library","assistant","insights","organization"]
-    .flatMap(id=>appRoutes.filter(r=>r.id===id&&r.permissions.every(p=>user.permissions.includes(p))));
+    .flatMap(id=>appRoutes.filter(r=>r.id===id&&r.permissions.every(p=>user.permissions.includes(p))))
+    .concat(specialLinks.flatMap(id=>appRoutes.filter(r=>r.id===id)));
   const canOpen=links.some(item=>item.id===route);
   return (
     <div className="hx hx-workspace">
@@ -153,6 +165,8 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
               cache={auth.cache}
               organizationId={org}
               office={service}
+              showSystemsLink={specialLinks.includes("systems")}
+              showAccessLink={specialLinks.includes("access")}
             />
           )}
           {route === "office" && (
@@ -170,12 +184,15 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
             <OrganizationPage
               runtime={runtime}
               canManage={user.permissions.includes("org:admin")}
+              platformAdmin={role === "admin"}
               service={services.organization}
               cache={auth.cache}
               organizationId={org}
               office={admin ? service : undefined}
             />
           )}
+          {route === "systems" && <SystemsAccessPage key={draftKey + route} service={services.systemsAccess} organizationId={org} role={role} permissions={user.permissions} section="systems"/>}
+          {route === "access" && <SystemsAccessPage key={draftKey + route} service={services.systemsAccess} organizationId={org} role={role} permissions={user.permissions} section="access"/>}
           </>}
           </div>
         </>

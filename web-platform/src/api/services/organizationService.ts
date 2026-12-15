@@ -1,3 +1,4 @@
+import type { UserRole } from "./usersService";
 import type { ApiClient } from "../client";
 
 export type RevisionRequest = {
@@ -15,7 +16,7 @@ export type OrganizationPlacementUpdate = Record<string, unknown> &
 export type OrganizationPlacementBatch = Record<string, unknown> &
   RevisionRequest;
 export type OrganizationStructureResponse = Record<string, unknown>;
-export type OrganizationMemberUpdate = RevisionRequest & { is_active?: boolean; role?: "admin" | "manager" | "user" };
+export type OrganizationMemberUpdate = RevisionRequest & { is_active?: boolean; role?: UserRole };
 export type OrganizationRole = { name: string; permissions: string[] };
 
 export type OrganizationService = {

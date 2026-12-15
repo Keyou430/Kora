@@ -24,6 +24,8 @@ type PortalPageProps = {
   cache: PageCache;
   organizationId: number | null;
   service: EnterpriseService;
+  showSystemsLink?: boolean;
+  showAccessLink?: boolean;
 };
 
 type PageStatus = "loading" | "empty" | "error" | "forbidden" | "success";
@@ -121,10 +123,10 @@ function messageForError(error: unknown) {
 export function PortalPage(props: PortalPageProps) {
   if (!props.office) return <LegacyPortal {...props} />;
   if (!props.organizationId) return <p role="alert">没有企业门户访问权限</p>;
-  return <PilotHome key={props.organizationId} office={props.office} service={props.service} />;
+  return <PilotHome key={props.organizationId} office={props.office} service={props.service} showSystemsLink={props.showSystemsLink} showAccessLink={props.showAccessLink} />;
 }
 
-function PilotHome({office,service}:{office:OfficeService;service:EnterpriseService}) {
+function PilotHome({office,service,showSystemsLink,showAccessLink}:{office:OfficeService;service:EnterpriseService;showSystemsLink?:boolean;showAccessLink?:boolean}) {
   const {value,error,reload}=useOfficeQuery(useCallback(async()=>mapPortal(await service.getPortal()),[service]));
   return <>
     <div className="hx-hero"><Skyline/>
@@ -150,6 +152,7 @@ function PilotHome({office,service}:{office:OfficeService;service:EnterpriseServ
       </section>
       </div>
     </div>
+    {(showSystemsLink||showAccessLink)&&<section className="hx-card" aria-label="组织管理快捷入口"><h2>组织管理</h2><div className="hx-quick">{showSystemsLink&&<a href="/systems">子系统入口</a>}{showAccessLink&&<a href="/access">授权管理</a>}</div></section>}
   </>;
 }
 

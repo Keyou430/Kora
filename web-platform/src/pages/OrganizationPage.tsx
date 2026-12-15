@@ -16,6 +16,7 @@ import type { OfficeService } from "../api/services/officeService";
 import { Reassignments } from "./Reassignments";
 import { FlowDesigner } from "./FlowDesigner";
 import "./OrganizationPage.css";
+import type { UserRole } from "../api/services/usersService";
 import type { AppRuntime } from "../app/appRuntime";
 
 type OrganizationPageProps = {
@@ -25,6 +26,7 @@ type OrganizationPageProps = {
   service: OrganizationService;
   runtime?: AppRuntime;
   canManage?: boolean;
+  platformAdmin?: boolean;
 };
 
 type PageStatus = "loading" | "empty" | "error" | "forbidden" | "conflict" | "success";
@@ -130,7 +132,12 @@ export function OrganizationPage({
   service,
   runtime,
   canManage: mayManage = false,
+  platformAdmin = false,
 }: OrganizationPageProps) {
+  // 访客通过邀请加入，内部员工入职时不切换成员类型。
+  const internalRoles: UserRole[] = platformAdmin
+    ? ["user", "manager", "org_admin", "admin"]
+    : ["user", "manager"];
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",
@@ -516,17 +523,18 @@ export function OrganizationPage({
                             <select
                               aria-label={`${person.username} 角色`}
                               value={person.role}
+                              disabled={!internalRoles.some((item) => item === person.role)}
                               onChange={(event) =>
                                 void service
                                   .updateMember(person.membershipId, {
                                     expected_revision: viewModel.revision,
-                                    role: event.target.value as "admin" | "manager" | "user",
+                                    role: event.target.value as UserRole,
                                   })
                                   .then(refreshStructure)
                                   .catch((error) => setErrorMessage(messageForError(error)))
                               }
                             >
-                              {["user", "manager", "admin"].map((role) => (
+                              {[...new Set([...internalRoles, person.role])].map((role) => (
                                 <option key={role}>{role}</option>
                               ))}
                             </select>
@@ -581,6 +589,7 @@ export function OrganizationPage({
       {mayManage ? <RolePermissions service={service} /> : null}
       {runtime && canManage && viewModel ? (
         <MemberEnrollment
+          roles={internalRoles}
           runtime={runtime}
           service={service}
           viewModel={viewModel}
@@ -999,11 +1008,13 @@ function RolePermissions({ service }: { service: OrganizationService }) {
 }
 
 function MemberEnrollment({
+  roles,
   runtime,
   service,
   viewModel,
   onSaved,
 }: {
+  roles: UserRole[];
   runtime: AppRuntime;
   service: OrganizationService;
   viewModel: OrganizationViewModel;
@@ -1037,7 +1048,7 @@ function MemberEnrollment({
                 display_name: String(form.get("display_name")).trim(),
                 email: String(form.get("email")).trim(),
                 password: String(form.get("password")),
-                role: String(form.get("role")) as "admin" | "manager" | "user",
+                role: String(form.get("role")) as UserRole,
               });
               const membershipId = readNumber(created.membership_id);
               createdId = membershipId;
@@ -1094,9 +1105,7 @@ function MemberEnrollment({
         <label>
           组织角色
           <select name="role">
-            <option value="user">user</option>
-            <option value="manager">manager</option>
-            <option value="admin">admin</option>
+            {roles.map((role) => <option key={role} value={role}>{role}</option>)}
           </select>
         </label>
         <label>

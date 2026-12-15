@@ -1623,7 +1623,13 @@ async function applyPortalBootstrap(payload) {
   state.tasks = merged
   state.events = listItems(payload.calendar?.events, state.events)
   state.knowledge = listItems(payload.knowledge?.spaces, state.knowledge)
-  state.systems = listItems(payload.portal?.systems, state.systems)
+  // 系统入口以组织授权后的目录为准，避免门户静态占位项绕过服务端开关和权限过滤。
+  try {
+    const systemPayload = await apiJson("/api/systems")
+    state.systems = Array.isArray(systemPayload.items) ? systemPayload.items : []
+  } catch {
+    state.systems = []
+  }
   state.services = listItems(payload.portal?.services, state.services)
   state.notices = listItems(payload.workspace?.notices, state.notices)
   state.documents = listItems(payload.workspace?.documents, state.documents)
@@ -6202,40 +6208,28 @@ function renderSubsystemAction(action, index = 0) {
   return `<button class="subsystem-action" type="button" data-subsystem-action="${escapeHTML(kind)}">${icon(iconId)}${escapeHTML(label)}</button>`
 }
 
-const _enterpriseSubsystemCodes = new Set(["repair", "fixed-assets", "oa"])
-
 async function getSubsystemWorkbench(code) {
-  // Phase 2: fetch real enterprise data for repair/assets/oa
-  if (_enterpriseSubsystemCodes.has(code)) {
-    try {
-      var resp = await apiJson(
-        "/__frontend_missing_contract__/enterprise/subsystems/" + code + "/records",
-      )
-      if (resp.ok) {
-        var data = await resp.json()
-        return {
-          title: data.title || subsystemWorkbenches[code]?.title || "业务记录",
-          columns: data.columns || [],
-          records: (data.records || []).map((r) => ({
-            id: r.id,
-            title: r.title || r.name || "",
-            status: r.status || "",
-            owner: r.assignee || r.custodian || r.current_handler || "",
-            updated: (r.updated_at || "").slice(0, 10),
-            detail: _formatEnterpriseRecordDetail(code, r),
-            _raw: r,
-          })),
-          metrics: data.metrics || {},
-          related: [],
-          _enterprise: true,
-          _code: code,
-        }
-      }
-    } catch (e) {
-      // fall through to local fallback
+  try {
+    const data = await apiJson(`/api/systems/${encodeURIComponent(code)}/workspace`)
+    const rows = [
+      ...(data.work_items || []).map((row) => ({ ...row, source: "工作事项" })),
+      ...(data.projects || []).map((row) => ({ ...row, title: row.name, status: "项目", source: "项目" })),
+      ...(data.knowledge || []).map((row) => ({ ...row, status: row.type, source: "知识资料" })),
+    ]
+    return {
+      ...(subsystemWorkbenches[code] || subsystemWorkbenches.default),
+      records: rows.map((row) => ({
+        id: row.id,
+        title: row.title || row.name || `记录 ${row.id ?? ""}`,
+        status: row.status || row.source,
+        owner: row.source,
+        updated: (row.updated_at || row.created_at || "").slice(0, 10),
+        detail: row.description || row.summary || row.title || row.category || "",
+      })),
     }
+  } catch {
+    return subsystemWorkbenches[code] || subsystemWorkbenches.default
   }
-  return subsystemWorkbenches[code] || subsystemWorkbenches.default
 }
 
 function _formatEnterpriseRecordDetail(code, record) {
@@ -6509,21 +6503,12 @@ function handleSubsystemAction(kind) {
 
 async function openSubsystem(code) {
   try {
+    // 打开时再次由后端检查入口开关和对应业务权限，并留下访问审计。
     const subsystem = await apiJson(
-      `/__frontend_missing_contract__/subsystems/${encodeURIComponent(code)}`,
+      `/api/systems/${encodeURIComponent(code)}/open`,
+      { method: "POST" },
     )
     state.selectedSubsystem = normalizeSubsystem(subsystem)
-    apiJson(`/__frontend_missing_contract__/subsystems/${encodeURIComponent(code)}/visit`, {
-      method: "POST",
-    })
-      .then((data) => {
-        state.portalDashboard = {
-          ...state.portalDashboard,
-          visits_7d: data.visits_7d,
-        }
-        renderPortalDashboard()
-      })
-      .catch(() => {})
     setView("subsystem") // set view first (updates sidebar generically)
     await renderSubsystemView() // then override sidebar with menu_items
   } catch (error) {

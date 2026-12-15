@@ -2,7 +2,7 @@ import type { ApiClient } from "../client";
 import { appendQuery, type QueryValue } from "./serviceUtils";
 
 export type UserListQuery = Record<string, QueryValue>;
-export type UserRole = "admin" | "manager" | "user";
+export type UserRole = "admin" | "org_admin" | "manager" | "user" | "guest";
 export type UserCreate = {
   username: string;
   password: string;
