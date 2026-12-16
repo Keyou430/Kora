@@ -80,7 +80,7 @@ async def finance_ledger(db: AsyncSession, ctx: OrganizationContext, offset: int
     if ids:
         entries = await db.execute(
             select(
-                ApprovalStep.request_id,
+                ApprovalStep.id, ApprovalStep.request_id,
                 ApprovalStep.step_order,
                 func.coalesce(User.display_name, User.username),
                 ApprovalStep.status,
@@ -93,9 +93,9 @@ async def finance_ledger(db: AsyncSession, ctx: OrganizationContext, offset: int
                    ApprovalStep.request_id.in_(ids))
             .order_by(ApprovalStep.request_id, ApprovalStep.step_order)
         )
-        for request_id, order, name, status, comment, decided_at in entries:
+        for step_id, request_id, order, name, status, comment, decided_at in entries:
             steps.setdefault(request_id, []).append({
-                "step_order": order, "reviewer_name": name, "status": status,
+                "id": step_id, "step_order": order, "reviewer_name": name, "status": status,
                 "comment": comment, "decided_at": decided_at,
             })
         names = await db.execute(
@@ -104,10 +104,10 @@ async def finance_ledger(db: AsyncSession, ctx: OrganizationContext, offset: int
             .where(OrganizationMembership.organization_id == org,
                    OrganizationMembership.id.in_([row.applicant_id for row, _ in rows]))
         )
-        applicant_names = {membership_id: name for membership_id, name in names.all()}
+        applicant_names = dict(names.all())
         # 固定模板可能有多人会签，兼容审批步骤只存首人，台账优先展示实际任务。
         actual = await db.execute(
-            select(FlowRun.resource_id, FlowTask.position, func.coalesce(User.display_name, User.username),
+            select(FlowTask.id, FlowRun.resource_id, FlowTask.position, func.coalesce(User.display_name, User.username),
                    FlowTask.state, FlowTask.comment, FlowTask.decided_at)
             .join(FlowTask, FlowTask.run_id == FlowRun.id)
             .join(OrganizationMembership, OrganizationMembership.id == FlowTask.member_id)
@@ -118,9 +118,9 @@ async def finance_ledger(db: AsyncSession, ctx: OrganizationContext, offset: int
             .order_by(FlowTask.position, FlowTask.id)
         )
         traces = {}
-        for rid, position, name, status, comment, decided_at in actual:
+        for task_id, rid, position, name, status, comment, decided_at in actual:
             traces.setdefault(rid, []).append({
-                "step_order": position + 1, "reviewer_name": name, "status": status,
+                "id": task_id, "step_order": position + 1, "reviewer_name": name, "status": status,
                 "comment": comment, "decided_at": decided_at,
             })
         steps.update(traces)

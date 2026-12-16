@@ -10,8 +10,8 @@ const personnel = ["onboard", "regularize", "transfer", "offboard"];
 export function CaseRegister({ service, group }: Readonly<{
   service: OfficeService; group: RegisterGroup;
 }>) {
-  const [offset, move] = useState(0);
-  const [stage, select] = useState("all");
+  const [offset, setOffset] = useState(0);
+  const [stage, setStage] = useState("all");
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.registerPage(group, stage, offset), [service, group, offset, stage]),
   );
@@ -24,8 +24,8 @@ export function CaseRegister({ service, group }: Readonly<{
         </div>
       )}
       <div className="hx-title">
-        <label>办理进度
-          <select value={stage} onChange={(e) => { select(e.target.value); move(0); }}>
+        <label><span>办理进度</span>
+          <select value={stage} onChange={(e) => { setStage(e.target.value); setOffset(0); }}>
             {Object.entries(stages).map(([key, label]) =>
               <option key={key} value={key}>{label}</option>)}
           </select>
@@ -51,8 +51,8 @@ export function CaseRegister({ service, group }: Readonly<{
             </article>
           ))}
           {value.total > 30 && <div className="hx-actions">
-            <button disabled={!offset} onClick={() => move(offset - 30)}>上一页</button>
-            <button disabled={offset + 30 >= value.total} onClick={() => move(offset + 30)}>下一页</button>
+            <button disabled={!offset} onClick={() => setOffset(offset - 30)}>上一页</button>
+            <button disabled={offset + 30 >= value.total} onClick={() => setOffset(offset + 30)}>下一页</button>
           </div>}
         </>
       )}

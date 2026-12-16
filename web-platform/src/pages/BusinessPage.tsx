@@ -45,10 +45,15 @@ function Options({
     false,
   );
   if (!value) return <Feedback error={error} reload={reload} />;
-  const field = kind === "asset" ? "asset_id" : kind === "expense" ? "category" : "position_id";
+  const [field, label] = {
+    asset: ["asset_id", "借用资产"],
+    expense: ["category", "费用科目"],
+    onboard: ["position_id", "目标部门与岗位"],
+    transfer: ["position_id", "目标部门与岗位"],
+  }[kind];
   return (
     <label>
-      {kind === "asset" ? "借用资产" : kind === "expense" ? "费用科目" : "目标部门与岗位"}
+      {label}
       <select required name={field} defaultValue={fields[field] ?? ""}>
         <option value="">{value.length ? "请选择" : "暂无可用项，请联系管理员"}</option>
         {value.map((item) => (
@@ -190,12 +195,17 @@ type Tab = keyof typeof tabs;
 export function BusinessPage({ service, admin }: Props) {
   const selected = new URLSearchParams(location.search).get("tab") ?? "";
   const tab: Tab = Object.hasOwn(tabs, selected) ? (selected as Tab) : "attendance";
-  const createKind = tab === "finance" ? "expense" : tab === "personnel" ? "onboard" : tab;
+  const createKind = tab === "finance" ? "expense" : tab;
+  let content;
+  if (tab === "finance") content = <FinanceLedger service={service} />;
+  else if (tab === "supervision" || tab === "personnel")
+    content = <CaseRegister service={service} group={tab} key={tab} />;
+  else content = <Records tab={tab} service={service} admin={admin} />;
   return (
     <section className="hx-card">
       <div className="hx-title">
         <h2>业务台账</h2>
-        {tab !== "personnel" && <a className="hx-primary" href={"/office?new=" + createKind}>
+        {createKind !== "personnel" && <a className="hx-primary" href={"/office?new=" + createKind}>
           ＋ {templates[createKind]}
         </a>}
       </div>
@@ -206,10 +216,7 @@ export function BusinessPage({ service, admin }: Props) {
           </a>
         ))}
       </div>
-      {tab === "finance" ? <FinanceLedger service={service} />
-        : tab === "supervision" || tab === "personnel"
-          ? <CaseRegister service={service} group={tab} key={tab} />
-          : <Records tab={tab} service={service} admin={admin} />}
+      {content}
     </section>
   );
 }

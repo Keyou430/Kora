@@ -12,6 +12,7 @@ const labels: Record<string, string> = {
   reassigned: "已改派",
   skipped: "已结束",
 };
+const commentLabels: Record<string, string> = { repair: "维修结果", handover: "交付反馈" };
 const actions: Record<string, string> = {
   repair: "完成维修",
   accept: "通过验收",
@@ -135,7 +136,7 @@ export function TaskControls({
             </label>
           )}
           <label>
-            {node.action === "repair" ? "维修结果" : node.action === "handover" ? "交付反馈" : "办理意见"}
+            {commentLabels[node.action] ?? "办理意见"}
             <textarea
               required={feedback || node.action === "repair"}
               maxLength={500}

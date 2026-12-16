@@ -19,11 +19,14 @@ from app.auth.data_scope import membership_permission
 from app.services.audit import record_audit
 
 
+OFFICE_APPLY = "office:apply"
+
+
 def invalid(reason):
     raise HTTPException(422, reason)
 
 
-def eligible(org, permission="office:apply"):
+def eligible(org, permission=OFFICE_APPLY):
     return (
         select(M.id)
         .join(User, User.id == M.user_id)
@@ -48,7 +51,9 @@ async def unit_of(db, org, member):
 
 def eligible_for(org, node, kind):
     hr_register = kind in PERSONNEL and node.action == "register"
-    permission = "org:admin" if hr_register else "office:review" if node.action == "approve" else "office:apply"
+    permission = "office:review" if node.action == "approve" else OFFICE_APPLY
+    if hr_register:
+        permission = "org:admin"
     if kind == "project":
         permission = "work_items:write"
     if kind == "report":
@@ -60,7 +65,7 @@ def eligible_for(org, node, kind):
     if kind == "project":
         q = q.where(M.id.in_(eligible(org, "projects:read").correlate(None)))
     if hr_register:
-        q = q.where(M.id.in_(eligible(org, "office:apply").correlate(None)))
+        q = q.where(M.id.in_(eligible(org, OFFICE_APPLY).correlate(None)))
     return q
 
 
@@ -103,7 +108,7 @@ async def department_heads(db, org, applicants):
                 break
             connected.update(path)
         else:
-            result.update({mid: head for mid in applicants & tree.keys()})
+            result.update(dict.fromkeys(applicants & tree.keys(), head))
     return result
 
 

@@ -469,7 +469,7 @@ async def ledger(db: DB, ctx: Apply):
     }
 
 
-@router.get("/finance-ledger")
+@router.get("/finance-ledger", responses={422: {"description": "分页参数无效"}})
 async def detailed_finance_ledger(
     db: DB,
     ctx: Apply,

@@ -8,6 +8,10 @@ import { BusinessForm, TemplateList } from "./BusinessPage";
 import { isBusiness, labels, displayField, titleOf } from "./businessTypes";
 
 type Props = { service: OfficeService; requestId?: number; draftKey?:string };
+const registerTabs: Record<string, string> = {
+  onboard: "personnel", regularize: "personnel", transfer: "personnel", offboard: "personnel",
+  expense: "finance",
+};
 const categories: Record<string, string> = {
   annual: "年假",
   personal: "事假",
@@ -122,8 +126,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   if (r.status === "draft" || again) return isBusiness(r.kind)
     ? <BusinessForm service={service} original={r} kind={r.kind}/>
     : <Form service={service} original={r} />;
-  const registerTab = ["onboard", "regularize", "transfer", "offboard"].includes(r.kind)
-    ? "personnel" : r.kind === "expense" ? "finance" : r.kind;
+  const registerTab = registerTabs[r.kind] ?? r.kind;
   const can = r.allowed_actions.includes("approve");
   function decide(action: string) {
     if (!r) return;

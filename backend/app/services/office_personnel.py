@@ -105,6 +105,19 @@ async def verify_departure(db, member):
             raise HTTPException(409, "存在下属、未归还资产或在办事项，请先移交")
 
 
+async def assign_position(db, row, fields, placement):
+    org = row.organization_id
+    target = await target_position(db, org, fields["position_id"])
+    if target.unit_id != fields["target_unit_id"] or fields["target_position"] != f"{target.name} · {target.title}":
+        raise HTTPException(409, "目标岗位已调整，请重新核对")
+    if placement is None:
+        placement = Placement(organization_id=org, membership_id=row.applicant_id)
+        db.add(placement)
+    placement.unit_id, placement.position_id = target.unit_id, target.id
+    if row.kind == "onboard":
+        fields["employment"] = "probation"
+
+
 async def register_personnel(db, ctx, row, fields):
     if not has_permission(ctx.membership, "org:admin") or row.applicant_id == ctx.membership.id:
         raise HTTPException(403, "需由其他组织管理员登记")
@@ -119,15 +132,7 @@ async def register_personnel(db, ctx, row, fields):
     if (placement.position_id if placement else None) != fields["previous_position_id"]:
         raise HTTPException(409, "原岗位已变化，请核对组织任职")
     if row.kind in {"onboard", "transfer"}:
-        target = await target_position(db, org, fields["position_id"])
-        if target.unit_id != fields["target_unit_id"] or fields["target_position"] != f"{target.name} · {target.title}":
-            raise HTTPException(409, "目标岗位已调整，请重新核对")
-        if placement is None:
-            placement = Placement(organization_id=org, membership_id=member.id)
-            db.add(placement)
-        placement.unit_id, placement.position_id = target.unit_id, target.id
-        if row.kind == "onboard":
-            fields["employment"] = "probation"
+        await assign_position(db, row, fields, placement)
     elif row.kind == "regularize":
         fields["employment"] = "active"
     elif row.kind == "offboard":

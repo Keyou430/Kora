@@ -7,7 +7,7 @@ import { Feedback } from "./officeUi";
 const decisionLabels: Record<string, string> = {
   ...states, pending: "待办理", claimed: "已领取", reassigned: "已改派", returned: "已退回",
 };
-type Props = { service: OfficeService };
+type Props = Readonly<{ service: OfficeService }>;
 export function FinanceLedger({ service }: Props) {
   const [offset, setOffset] = useState(0);
   const { value, error, reload } = useOfficeQuery(
@@ -33,7 +33,7 @@ export function FinanceLedger({ service }: Props) {
         <p>创建：{dateLabel(item.created_at)}{item.submitted_at ? `　提交：${dateLabel(item.submitted_at)}` : "　草稿"}
           {item.completed_at ? `　完成：${dateLabel(item.completed_at)}` : ""}</p>
         {item.can_view && <a href={`/office?requestId=${item.request_id}`}>查看审批详情</a>}
-        {!!item.approval_steps.length && <ol>{item.approval_steps.map((step, index) => <li key={index}>
+        {!!item.approval_steps.length && <ol>{item.approval_steps.map((step) => <li key={step.id}>
           第{step.step_order}步　{step.reviewer_name}　{decisionLabels[step.status] ?? step.status}
           {step.comment ? `：${step.comment}` : ""}{step.decided_at ? `　${dateLabel(step.decided_at)}` : ""}
         </li>)}</ol>}

@@ -10,7 +10,7 @@ it("renders integer-cent detail, approval trace, and pages via the finance servi
     items: [{ request_id: 7, number: "BX-7", applicant_name: "小王", category: "差旅",
       amount_cents: 1201, purpose: "拜访", status: "approved", created_at: "2026-12-16",
       submitted_at: "2026-12-16", completed_at: "2026-12-16",
-      approval_steps: [{ step_order: 1, reviewer_name: "主管", status: "approved",
+      approval_steps: [{ id: 15, step_order: 1, reviewer_name: "主管", status: "approved",
         comment: "已核对", decided_at: "2026-12-16" }] }],
     total: 1, offset: 0, limit: 30, period: "cumulative",
     summary: { budget_cents: null, reserved_cents: 0, spent_cents: 1201,

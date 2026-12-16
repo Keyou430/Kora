@@ -21,12 +21,14 @@ async def test_expense_ledger_scope_pagination_and_budget_settlement(team):
     draft = await make_expense(team, 0, 1201, "draft")
     own = await team.api(0, "/business/finance-ledger")
     assert own["items"][0]["can_view"] is True
-    assert own["total"] == 1 and own["items"][0]["status"] == "draft"
+    assert own["total"] == 1
+    assert own["items"][0]["status"] == "draft"
     assert own["summary"]["reserved_cents"] == 0
     assert own["summary"]["budget_cents"] is None
     assert (await team.api(1, "/business/finance-ledger"))["total"] == 0
     before = await team.api(4, "/business/finance-ledger")
-    assert before["total"] == 0 and before["summary"]["reconciled"] is True
+    assert before["total"] == 0
+    assert before["summary"]["reconciled"] is True
 
     submitted = await team.api(0, f"/requests/{draft['id']}/submit", {"version": 1})
     admin = await team.api(4, "/business/finance-ledger?offset=0&limit=1")
@@ -65,9 +67,11 @@ async def test_category_variances_do_not_cancel_and_employee_cannot_read_budget(
                 organization_id=team.org, category=category).values(reserved_cents=amount))
         await db.commit()
     summary = (await team.api(4, "/business/finance-ledger"))["summary"]
-    assert summary["reconciled"] is False and summary["reserved_variance_cents"] == 1014
+    assert summary["reconciled"] is False
+    assert summary["reserved_variance_cents"] == 1014
     employee = (await team.api(0, "/business/finance-ledger"))["summary"]
-    assert employee["reserved_cents"] == 507 and employee["reconciled"] is None
+    assert employee["reserved_cents"] == 507
+    assert employee["reconciled"] is None
     assert all(set(item) == {"category"} for item in (await team.api(0, "/business/ledger"))["items"])
 
 
