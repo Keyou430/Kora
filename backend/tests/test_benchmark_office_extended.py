@@ -49,3 +49,19 @@ def test_database_url_guard_requires_explicit_local_test_kora():
             pass
         else:
             raise AssertionError("unsafe target accepted")
+
+
+def test_processes_merge_raw_samples_and_check_accounting():
+    samples = dict(request=[0.2, 0.4], before=[0.03], hold=[0.05])
+    timings = {k: [0.4] for k in bench.KINDS}
+    fragment = {
+        "seconds": 1.2, "connections_peak": 3, "samples": samples, "timings": timings,
+        "successes": {k: [True] for k in bench.KINDS}, "failures": {},
+        "completed_runs": {k: 1 for k in (*bench.KINDS, "onboard")}, "unsettled_active_tasks": 0,
+    }
+    result = bench.combine([fragment, fragment], 12, 3)
+    assert result["concurrency"] == 24
+    assert result["requests"] == 4
+    assert result["p95_ms"]["request"] == 400
+    assert result["completed_runs"]["candidate"] == 2
+    assert result["connections_peak"] == 6

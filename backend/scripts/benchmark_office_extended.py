@@ -10,7 +10,9 @@ import time
 import sys
 from pathlib import Path
 from contextvars import ContextVar
-from collections import defaultdict
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -38,7 +40,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--count", type=int, default=12, help="每类业务样本数")
     parser.add_argument("--concurrency", type=int, default=60, help="并发上限，默认 60")
     parser.add_argument("--pool", type=int, choices=range(1, 16), default=15, help="本机测试连接上限")
+    parser.add_argument("--processes", type=int, choices=(1, 5), default=1, help="同步压测的独立进程数")
     args = parser.parse_args()
+    if args.pool % args.processes or args.concurrency % args.processes:
+        parser.error("连接与并发总数必须能被进程数整除")
     if args.count < 1 or args.count > 1000:
         parser.error("--count 必须在 1 到 1000 之间")
     if not 1 <= args.concurrency <= 60:
@@ -244,6 +249,8 @@ async def run(args: argparse.Namespace) -> dict:
             team.vacancy_id = (await team.api(0, "/vacancies"))["items"][0]["id"]
             samples, peak = collect_pool(engine, client)
             semaphore = asyncio.Semaphore(args.concurrency)
+            if args.processes > 1:
+                start_barrier.wait()
             wall = time.perf_counter()
             async def one(kind, index):
                 ok = False
@@ -271,23 +278,62 @@ async def run(args: argparse.Namespace) -> dict:
                 completed["vacancy"] -= 1
                 pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
                     FlowTask.state.in_(("pending", "claimed"))))
-            result = {"failures": dict(failures), "pool": args.pool, "seconds": round(seconds, 3), "connections_peak": peak[0],
-                      "requests": len(samples["request"]), "completed_runs": completed,
-                      "p95_ms": {k: round(percentile(v, .95) * 1000, 2) for k, v in samples.items()},
-                      "concurrency": args.concurrency, "requested_per_kind": args.count,
-                      "business": {kind: summarize(timings[kind], successes[kind]) for kind in KINDS},
-                      "unsettled_active_tasks": int(pending or 0)}
-            return result
+            return dict(failures=dict(failures), seconds=seconds, connections_peak=peak[0],
+                        completed_runs=completed, samples=samples, timings=dict(timings),
+                        successes=dict(successes), unsettled_active_tasks=int(pending or 0))
+
+
+def combine(fragments, concurrency, pool):
+    # 不能取各进程分位数的平均值。各进程完成后的原始样本合并，再计算总体 P95。
+    samples = defaultdict(list)
+    timings = defaultdict(list)
+    successes = defaultdict(list)
+    failures, completed = Counter(), Counter()
+    for fragment in fragments:
+        for name, destination in (("samples", samples), ("timings", timings), ("successes", successes)):
+            for key, values in fragment[name].items():
+                destination[key].extend(values)
+        failures.update(fragment["failures"])
+        completed.update(fragment["completed_runs"])
+    return {
+        "processes": len(fragments), "pool": pool * len(fragments), "failures": dict(failures),
+        "seconds": round(max(f["seconds"] for f in fragments), 3),
+        "connections_peak": sum(f["connections_peak"] for f in fragments),
+        "requests": len(samples["request"]), "completed_runs": dict(completed),
+        "p95_ms": {k: round(percentile(v, .95) * 1000, 2) for k, v in samples.items()},
+        "concurrency": concurrency * len(fragments), "requested_per_kind": len(timings["vacancy"]),
+        "business": {kind: summarize(timings[kind], successes[kind]) for kind in KINDS},
+        "unsettled_active_tasks": sum(f["unsettled_active_tasks"] for f in fragments),
+    }
+
+
+def init_process(barrier):
+    global start_barrier
+    start_barrier = barrier
+
+
+def worker(args):
+    return asyncio.run(run(args))
 
 
 def main() -> None:
     sys.path[:0] = [str(BACKEND), str(BACKEND / "tests")]
     args = parse_args()
-    result = asyncio.run(run(args))
+    args.pool //= args.processes
+    args.concurrency //= args.processes
+    if args.processes == 1:
+        fragments = [worker(args)]
+    else:
+        ctx = multiprocessing.get_context("spawn")
+        # 每个进程独立 schema、连接池及用户，准备完成后同时计时。总连接预算不随进程数增加。
+        with ProcessPoolExecutor(max_workers=args.processes, mp_context=ctx, initializer=init_process,
+                                 initargs=(ctx.Barrier(args.processes, timeout=240),)) as pool:
+            fragments = list(pool.map(worker, [args] * args.processes))
+    result = combine(fragments, args.concurrency, args.pool)
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     print(rendered)
     if result["unsettled_active_tasks"] or any(
-        result["completed_runs"].get(k) != args.count for k in (*KINDS, "onboard")
+        result["completed_runs"].get(k) != args.count * args.processes for k in (*KINDS, "onboard")
     ) or any(v["errors"] for v in result["business"].values()):
         raise SystemExit(1)
 
