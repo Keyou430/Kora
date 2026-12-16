@@ -29,7 +29,11 @@ async def options(db, run, task):
     )
     if task.member_id in ids:
         return None
-    tasks = await flow.tasks(db, run)
+    assigned = excluded_assignees(run, task, await flow.tasks(db, run))
+    return [i for i in ids if i not in assigned]
+
+
+def excluded_assignees(run, task, tasks):
     assigned = {
         t.member_id for t in tasks
         if t.position == task.position and t.cycle == task.cycle
@@ -49,7 +53,7 @@ async def options(db, run, task):
         assigned.update(mid for i, n in enumerate(run.nodes)
                         if i != task.position and n["action"] == "approve" for mid in n["actors"])
         assigned.update(t.member_id for t in tasks if t.action == "approve" and t.position != task.position)
-    return [i for i in ids if i not in assigned]
+    return assigned
 
 
 async def blocked_nodes(db, org):

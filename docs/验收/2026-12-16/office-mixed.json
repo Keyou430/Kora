@@ -1,0 +1,181 @@
+{
+  "machine": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cores": 16,
+  "python": "3.12.3",
+  "fastapi": "0.121.3",
+  "pydantic": "2.14.4",
+  "processes": 5,
+  "pool_size": 3,
+  "pool_total": 15,
+  "seed": 42,
+  "members_requests_pending": [
+    1000,
+    100000,
+    10000
+  ],
+  "projects": {
+    "10": {
+      "legacy": {
+        "sql": 54,
+        "ms": 64.36
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 7.98
+      }
+    },
+    "100": {
+      "legacy": {
+        "sql": 504,
+        "ms": 609.83
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 8.61
+      }
+    }
+  },
+  "runs": [
+    {
+      "workers": 60,
+      "connection_samples": 1121,
+      "pool_peak": 15,
+      "mean_active": 3.27,
+      "mean_idle_in_transaction": 11.06,
+      "wall_seconds": 300.95,
+      "app_cpu_seconds": 962.25,
+      "loop_lag_p95_ms": 19.77,
+      "loop_samples": 29247,
+      "metrics": {
+        "inbox": {
+          "requests": 8386,
+          "p50_ms": 288.75,
+          "p95_ms": 1088.07,
+          "p99_ms": 1349.59,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 693.9,
+          "sql_p95_ms": 326.5,
+          "other_p95_ms": 81.46,
+          "timing_samples": 8386,
+          "mean_sql": 5.0,
+          "connection_hold_p95_ms": 401.17,
+          "observed_lock_waits": null,
+          "statuses": {
+            "200": 8386
+          }
+        },
+        "draft": {
+          "requests": 8386,
+          "p50_ms": 224.92,
+          "p95_ms": 851.16,
+          "p99_ms": 1083.43,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 710.49,
+          "sql_p95_ms": 114.55,
+          "other_p95_ms": 54.27,
+          "timing_samples": 8386,
+          "mean_sql": 10.75,
+          "connection_hold_p95_ms": 152.51,
+          "observed_lock_waits": null,
+          "statuses": {
+            "201": 8386
+          }
+        },
+        "submit": {
+          "requests": 8386,
+          "p50_ms": 258.71,
+          "p95_ms": 984.53,
+          "p99_ms": 1280.3,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 712.77,
+          "sql_p95_ms": 218.35,
+          "other_p95_ms": 87.05,
+          "timing_samples": 8386,
+          "mean_sql": 23.5,
+          "connection_hold_p95_ms": 290.15,
+          "observed_lock_waits": null,
+          "statuses": {
+            "200": 8386
+          }
+        },
+        "approve": {
+          "requests": 8386,
+          "p50_ms": 265.53,
+          "p95_ms": 1002.6,
+          "p99_ms": 1253.32,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 715.41,
+          "sql_p95_ms": 243.86,
+          "other_p95_ms": 89.1,
+          "timing_samples": 8386,
+          "mean_sql": 26.5,
+          "connection_hold_p95_ms": 316.5,
+          "observed_lock_waits": null,
+          "statuses": {
+            "200": 8386
+          }
+        },
+        "preview": {
+          "requests": 8386,
+          "p50_ms": 212.95,
+          "p95_ms": 830.16,
+          "p99_ms": 1083.92,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 706.64,
+          "sql_p95_ms": 96.0,
+          "other_p95_ms": 52.18,
+          "timing_samples": 8386,
+          "mean_sql": 8.5,
+          "connection_hold_p95_ms": 139.87,
+          "observed_lock_waits": null,
+          "statuses": {
+            "200": 8386
+          }
+        },
+        "detail": {
+          "requests": 8386,
+          "p50_ms": 218.29,
+          "p95_ms": 843.46,
+          "p99_ms": 1106.67,
+          "error_rate": 0.0,
+          "pre_checkout_p95_ms": 699.73,
+          "sql_p95_ms": 111.7,
+          "other_p95_ms": 56.0,
+          "timing_samples": 8386,
+          "mean_sql": 10.5,
+          "connection_hold_p95_ms": 155.94,
+          "observed_lock_waits": null,
+          "statuses": {
+            "200": 8386
+          }
+        }
+      },
+      "lock_samples": 1121,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    }
+  ],
+  "duration": 300,
+  "warmup": 60,
+  "mixed_backlog": true,
+  "template": true,
+  "template_backlog": true,
+  "backlog_applicants": 497,
+  "unfinished_new_requests": 0,
+  "active_tasks": 10000,
+  "new_active_tasks": 0,
+  "pending_by_kind": {
+    "certificate": 2500,
+    "general": 2500,
+    "seal": 2500,
+    "leave": 2500
+  },
+  "approved_by_kind": {
+    "certificate": 2809,
+    "general": 2816,
+    "seal": 2817,
+    "leave": 2819
+  },
+  "remaining_inbox": 10000
+}

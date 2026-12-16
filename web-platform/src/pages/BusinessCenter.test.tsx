@@ -65,3 +65,18 @@ it("shows department scope without exposing organization budgets", async () => {
   expect(screen.getByText("培训报名")).toBeInTheDocument();
   expect(screen.queryByText("预算执行")).toBeNull();
 });
+
+it("accepts a score of zero and blocks out-of-range assessments", async () => {
+  const flow = { cursor: 0, nodes: [{ action: "assess", mode: "all" }],
+    tasks: [{ state: "pending", mine: true }] } as Workflow;
+  const execute = vi.fn().mockResolvedValue({});
+  render(<TaskControls flow={flow} execute={execute} reload={vi.fn()} />);
+  const submit = screen.getByRole("button", { name: "提交考核" });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "需要补考" } });
+  const score = screen.getByRole("spinbutton");
+  fireEvent.change(score, { target: { value: "101" } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(score, { target: { value: "0" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(execute).toHaveBeenCalledWith("complete", "需要补考", undefined, { score: 0 }));
+});

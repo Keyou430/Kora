@@ -264,3 +264,29 @@ async def test_concurrent_offers_preserve_capacity(scale_team):
     responses = await asyncio.gather(*(vote(team, row, 2, expect=None) for row in pending))
     assert sorted(res.status_code for res in responses) == [200, 409]
     assert not (await team.api(0, "/vacancies"))["items"]
+
+
+async def test_concurrent_onboarding_uses_offer_once(scale_team):
+    from test_office_joint_review import start
+
+    team = scale_team
+    pos = (await team.api(0, "/personnel/positions"))["items"][0]["id"]
+    vacancy = await start(team, [node()], dict(kind="vacancy", reason="增员",
+                                               fields={"position_id": pos, "slots": 2}))
+    await vote(team, vacancy, 1)
+    offer = await start(team, [node("interview"), node("offer", [team.ids[2]])],
+                        dict(kind="candidate", reason="内部应聘",
+                             fields={"vacancy_id": vacancy["id"], "profile": "研发"}))
+    await vote(team, offer, 1)
+    await vote(team, offer, 2)
+    path = f"/requests/{offer['id']}"
+    assert "onboard" in (await team.api(0, path))["allowed_actions"]
+    await publish(team, [node(), node("register", [team.ids[4]], action="register")], "onboard")
+    drafts = [await draft(team, "onboard", position_id=pos, candidate_id=offer["id"]) for _ in range(2)]
+    token = (await team.api(0, drafts[0] + "/route"))["route_token"]
+    attempts = await asyncio.gather(*(
+        team.api(0, url + "/submit", dict(version=1, route_token=token), expect=None) for url in drafts
+    ))
+    assert sorted(res.status_code for res in attempts) == [200, 409]
+    assert (await team.api(0, "/center?kind=onboard&stage=processing"))["total"] == 1
+    assert "onboard" not in (await team.api(0, path))["allowed_actions"]

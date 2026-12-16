@@ -43,7 +43,7 @@ def parse_form(text):
     if len(parts) == 4 and parts[0] in {"年假", "病假", "事假", "调休"}:
         types = {"年假": "annual", "病假": "sick", "事假": "personal", "调休": "compensatory"}
         return LeaveInput(leave_type=types[parts[0]], start_date=parts[1], end_date=parts[2], reason=parts[3])
-    if len(parts) == 4 and parts[0] == "报销" and re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,2})?元?", parts[2]):
+    if len(parts) == 4 and parts[0] == "报销" and re.fullmatch(r"\d{1,8}(?:\.\d{1,2})?元?", parts[2], re.ASCII):
         amount = int(Decimal(parts[2].removesuffix("元")) * 100)
         return BusinessInput(kind="expense", reason=parts[3], fields={
             "category": parts[1], "amount_cents": amount, "purpose": parts[3],

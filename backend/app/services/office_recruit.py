@@ -51,6 +51,18 @@ async def require_slot(db, org, vacancy_id, exclude_id=0):
     return fields
 
 
+async def used_offers(db, org, member, offer_ids):
+    if not offer_ids:
+        return set()
+    # 办理中和已通过的入职单占用录用记录。草稿和已驳回单据允许重新提交。
+    offer = Detail.fields["candidate_id"].as_integer()
+    stmt = select(offer).select_from(Request).join(
+        Detail, (Detail.organization_id == org) & (Request.id == Detail.request_id)
+    ).where(Request.organization_id == org, Request.kind == "onboard", Request.applicant_id == member,
+            Request.status.in_(("processing", "approved")), offer.in_(offer_ids))
+    return set(await db.scalars(stmt))
+
+
 async def prepare(db, row, detail):
     fields, org = detail.fields, row.organization_id
     if row.kind == "vacancy":
@@ -74,10 +86,6 @@ async def prepare(db, row, detail):
         ))
         if not candidate:
             raise HTTPException(404, "找不到本人对应岗位的录用记录")
-        prior = await db.scalar(select(Request.id).join(
-            Detail, (Detail.organization_id == org) & (Request.id == Detail.request_id)
-        ).where(Request.organization_id == org, Request.kind == "onboard",
-                Request.status.in_(("processing", "approved")),
-                Detail.fields["candidate_id"].as_integer() == candidate.id).limit(1))
-        if prior:
+        # 人事提交已通过 prepare_personnel 锁住本人成员行，同一人的入职请求依次检查。
+        if await used_offers(db, org, row.applicant_id, [candidate.id]):
             raise HTTPException(409, "该录用记录已经使用")

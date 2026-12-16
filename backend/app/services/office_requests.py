@@ -130,6 +130,10 @@ async def views(db, ctx, rows):
             grouped[step.request_id].append(step)
     details = await _details_by_request(db, org, LeaveDetail, leaves)
     business_details = await _details_by_request(db, org, BusinessDetail, business_ids)
+    offers = {r.id for r in rows if r.kind == "candidate" and r.status == "approved"
+              and r.applicant_id == ctx.membership.id}
+    if offers:
+        offers -= await office_recruit.used_offers(db, org, ctx.membership.id, offers)
     people = {r.applicant_id for r in rows} | {
         s.reviewer_id for steps in grouped.values() for s in steps
     }
@@ -190,7 +194,7 @@ async def views(db, ctx, rows):
         if (row.kind == "supervision" and row.applicant_id == ctx.membership.id
                 and run and run.status == "active" and run.nodes[run.cursor]["action"] == "handover"):
             actions.append("urge")
-        if row.kind == "candidate" and row.status == "approved" and row.applicant_id == ctx.membership.id:
+        if row.id in offers:
             actions.append("onboard")
         if not actions:
             raise HTTPException(404, "找不到申请")

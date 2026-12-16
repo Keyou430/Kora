@@ -91,6 +91,12 @@ export function FlowProgress({
   );
 }
 
+function parseTaskFacts(action: string, amount: string): TaskFacts {
+  if (action === "quote") return { price_cents: cents(amount) ?? undefined };
+  if (action === "assess" && /^(\d{1,2}|100)$/.test(amount)) return { score: Number(amount) };
+  return {};
+}
+
 export function TaskControls({
   flow,
   reload,
@@ -114,9 +120,7 @@ export function TaskControls({
   const feedback = supervision && node.action === "handover";
   const claim = node.mode === "any" && mine.state === "pending" && node.action !== "approve";
   const needsNote = feedback || ["repair", "assess", "quote", "order", "receive", "feedback"].includes(node.action);
-  const facts: TaskFacts = {};
-  if (node.action === "quote") facts.price_cents = cents(amount) ?? undefined;
-  if (node.action === "assess" && /^([0-9]{1,2}|100)$/.test(amount)) facts.score = Number(amount);
+  const facts = parseTaskFacts(node.action, amount);
   const invalid = (needsNote && !comment.trim()) || (node.action === "quote" && !facts.price_cents)
     || (node.action === "assess" && facts.score === undefined);
   function act(verb: string) {

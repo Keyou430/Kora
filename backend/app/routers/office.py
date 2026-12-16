@@ -155,7 +155,8 @@ async def inbox(db: DB, ctx: Apply, query: Annotated[InboxQuery, Query()]) -> In
 async def register_page(
     db: DB, ctx: Apply, group: Literal["personnel", "supervision"],
     stage: Literal["all", "active", "archived", "rejected"] = "all",
-    offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
     return await office_register.register_page(db, ctx, group, stage, offset, limit)
 

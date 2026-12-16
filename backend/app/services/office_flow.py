@@ -247,8 +247,9 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
         ids = await candidates(db, org, n, applicant, kind)
         if len(ids) < (n.quorum or 1):
             invalid(n.name + " 未找到足够的合格人员，请联系管理员")
-        if n.mode == "sequence" and n.action in ("quote", "order", "receive", "assess") and len(ids) > 1:
-            invalid("单值登记节点不能按顺序重复办理")
+        # 询价、验收、考核等只存一份结果，必须在顺序模式拆成多个节点前检查人数。
+        if n.action in ("quote", "order", "receive", "assess") and len(ids) > 1 and n.mode != "any":
+            invalid("该节点有多名候选人时须设置任一人领取")
         if n.mode == "sequence":
             for mid in ids:
                 result.append(dict(**n.model_dump(), actors=[mid]))
@@ -259,11 +260,6 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
 
 
 def validate_participants(kind, applicant, result):
-    # 单值业务结果只能由一人完成。多人候选采用先领取后办理，原始多人审批规则保持不变。
-    for node in result:
-        if node["action"] in ("quote", "order", "receive", "assess"):
-            if len(node["actors"]) > 1 and node["mode"] != "any":
-                invalid("该节点有多名候选人时须设置任一人领取")
     if kind == "candidate":
         reviewers = [set(n["actors"]) for n in result if n["action"] == "approve"]
         if reviewers[0] & reviewers[-1]:
