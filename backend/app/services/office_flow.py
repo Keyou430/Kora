@@ -321,7 +321,7 @@ async def chosen(db, org, kind, applicant, amount=0, quantity=0):
     token = hashlib.sha256(
         json.dumps([t.id, org, applicant, unit, amount, nodes], sort_keys=True).encode()
     ).hexdigest()
-    return dict(template_id=t.id, revision=t.revision, nodes=nodes, route_token=token)
+    return {"template_id": t.id, "revision": t.revision, "nodes": nodes, "route_token": token}
 
 
 async def versions(db, org, kind, unit):
@@ -343,18 +343,11 @@ def draft_token(t):
 
 
 def public(t):
-    return dict(
-        id=t.id,
-        kind=t.kind,
-        revision=t.revision,
-        unit_id=t.unit_id,
-        nodes=t.nodes,
-        state=t.state,
-        reason=t.reason,
-        author_id=t.author_id,
-        created_at=t.created_at,
-        draft_token=draft_token(t),
-    )
+    return {
+        "id": t.id, "kind": t.kind, "revision": t.revision, "unit_id": t.unit_id,
+        "nodes": t.nodes, "state": t.state, "reason": t.reason, "author_id": t.author_id,
+        "created_at": t.created_at, "draft_token": draft_token(t),
+    }
 
 
 async def save(db, ctx, data, state):

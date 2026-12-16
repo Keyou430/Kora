@@ -72,6 +72,8 @@ type FlowVersion = {
   reason: string;
 };
 type FlowList = { revision: number; draft: FlowVersion | null; history: FlowVersion[] };
+type PreviewNode = Partial<Pick<Node, "key" | "name" | "action">> & { actors?: number[] };
+
 type Props = {
   runtime: AppRuntime;
   units: { id: number; name: string }[];
@@ -222,16 +224,12 @@ function versionChanges(before: Node[], after: Node[]) {
 function errorText(error: unknown) {
   const status =
     error && typeof error === "object" ? Number((error as { status?: unknown }).status) : 0;
-  return status === 409
-    ? "模板版本已变化，本地草稿已保留。刷新版本后可重新复制或继续编辑。"
-    : status === 403
-      ? "仅当前组织管理员可以管理流程模板。"
-      : error instanceof Error
-        ? error.message
-        : "操作失败，请重试。";
+  if (status === 409) return "模板版本已变化，本地草稿已保留。刷新版本后可重新复制或继续编辑。";
+  if (status === 403) return "仅当前组织管理员可以管理流程模板。";
+  return error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
-export function FlowDesigner({ runtime, units, positions = [], people }: Props) {
+export function FlowDesigner({ runtime, units, positions = [], people }: Readonly<Props>) {
   const [kind, setKind] = useState<Kind>("leave");
   const [draftToken, setDraftToken] = useState<string | null>(null);
   const [unitId, setUnitId] = useState(0);
@@ -242,7 +240,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
   const [applicantId, setApplicantId] = useState(people[0]?.id ?? 0);
   const [quantity, setQuantity] = useState(0);
   const [amountCents, setAmountCents] = useState(0);
-  const [preview, setPreview] = useState<unknown[]>([]);
+  const [preview, setPreview] = useState<PreviewNode[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -320,7 +318,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
     setError("");
     setMessage("");
     try {
-      const result = await runtime.auth.client.request<{ nodes: unknown[] }>(`${base}/preview`, {
+      const result = await runtime.auth.client.request<{ nodes: PreviewNode[] }>(`${base}/preview`, {
         method: "POST",
         body: { ...template(), applicant_id: applicantId, amount_cents: amountCents, quantity },
       });
@@ -420,13 +418,11 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
         </p>
       )}
       {message && (
-        <p role="status" className="flow-designer__notice">
-          {message}
-        </p>
+        <output className="flow-designer__notice">{message}</output>
       )}
       <div className="flow-designer__scope">
         <label>
-          业务类型
+          <span>业务类型</span>
           <select
             aria-label="业务类型"
             value={kind}
@@ -445,7 +441,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
           </select>
         </label>
         <label>
-          适用范围
+          <span>适用范围</span>
           <select
             aria-label="适用范围"
             value={unitId}
@@ -461,7 +457,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
           </select>
         </label>
         <label>
-          变更原因
+          <span>变更原因</span>
           <input
             aria-label="变更原因"
             maxLength={300}
@@ -522,7 +518,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                 </header>
                 <div className="flow-designer__fields">
                   <label>
-                    节点名称
+                    <span>节点名称</span>
                     <input
                       aria-label={`节点 ${index + 1} 名称`}
                       value={node.name}
@@ -532,7 +528,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                     />
                   </label>
                   <label>
-                    允许动作
+                    <span>允许动作</span>
                     <select
                       aria-label={`节点 ${index + 1} 动作`}
                       value={node.action}
@@ -549,7 +545,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                     </select>
                   </label>
                   <label>
-                    办理人来源
+                    <span>办理人来源</span>
                     <select
                       aria-label={`节点 ${index + 1} 办理人来源`}
                       value={node.source}
@@ -566,7 +562,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                     </select>
                   </label>
                   <label>
-                    多人规则
+                    <span>多人规则</span>
                     <select
                       aria-label={`节点 ${index + 1} 多人规则`}
                       value={node.mode}
@@ -604,7 +600,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   )}
                   {node.source === "role" && (
                     <label>
-                      角色名称
+                      <span>角色名称</span>
                       <input
                         aria-label={`节点 ${index + 1} 角色名称`}
                         value={node.role ?? ""}
@@ -638,7 +634,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   )}
                   {node.mode === "quorum" && (
                     <label>
-                      通过人数
+                      <span>通过人数</span>
                       <input
                         aria-label={`节点 ${index + 1} 通过人数`}
                         type="number"
@@ -652,7 +648,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                     </label>
                   )}
                   <label>
-                    时限（小时）
+                    <span>时限（小时）</span>
                     <input
                       aria-label={`节点 ${index + 1} 时限`}
                       type="number"
@@ -686,7 +682,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                       onChange={(e) => updateNode(index, { min_quantity: Number(e.target.value) || null })} />
                   </label>}
                   <label>
-                    发起部门条件
+                    <span>发起部门条件</span>
                     <select
                       aria-label={`节点 ${index + 1} 部门条件`}
                       value={node.unit_id ?? ""}
@@ -706,7 +702,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   {kind === "expense" && node.action === "approve" && (
                     <>
                       <label>
-                        最低金额（分）
+                        <span>最低金额（分）</span>
                         <input
                           aria-label={`节点 ${index + 1} 最低金额`}
                           type="number"
@@ -722,7 +718,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                         />
                       </label>
                       <label>
-                        最高金额（分）
+                        <span>最高金额（分）</span>
                         <input
                           aria-label={`节点 ${index + 1} 最高金额`}
                           type="number"
@@ -765,7 +761,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   </>}
                   {node.action === "accept" && (
                     <label>
-                      验收退回节点
+                      <span>验收退回节点</span>
                       <select
                         aria-label={`节点 ${index + 1} 返工目标`}
                         value={node.return_to ?? ""}
@@ -814,7 +810,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
             <h3>试算路径</h3>
             <div className="flow-designer__fields">
               <label>
-                试算申请人
+                <span>试算申请人</span>
                 <select
                   aria-label="试算申请人"
                   value={applicantId}
@@ -835,7 +831,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   onChange={(e) => { setPreview([]); setQuantity(Number(e.target.value)); }} />
               </label>}
               <label>
-                试算金额（分）
+                <span>试算金额（分）</span>
                 <input
                   aria-label="试算金额（分）"
                   type="number"
@@ -857,11 +853,11 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
             </div>
             {preview.length > 0 && (
               <ol>
-                {preview.map((item, index) => {
-                  const row = item as Record<string, unknown>;
+                {preview.map((row, index) => {
+                  const action = row.action && actionLabels[row.action];
                   return (
                     <li key={`${String(row.key ?? index)}-${index}`}>
-                      {String(row.name ?? actionLabels[String(row.action) as Action] ?? "流程节点")}{" "}
+                      {row.name ?? action ?? "流程节点"}{" "}
                       · 办理人{" "}
                       {Array.isArray(row.actors)
                         ? row.actors

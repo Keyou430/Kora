@@ -21,6 +21,13 @@ BACKEND = Path(__file__).resolve().parents[1]
 KINDS = ("vacancy", "candidate", "training", "care", "purchase")
 
 
+PUBLIC_FALLBACK = ",public"
+
+
+def async_url(raw_url):
+    return raw_url.replace("postgresql://", "postgresql+asyncpg://")
+
+
 def validate_database_target(database_url: str) -> None:
     parsed = urlparse(database_url)
     if not (
@@ -94,8 +101,8 @@ async def isolated_team(client, pool, *, keep_schema=False):
     validate_database_target(raw_url)
     schema = "office_ext_" + uuid4().hex
     completed = False
-    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
-                                 pool_size=pool, max_overflow=0, connect_args={"server_settings": {"search_path": schema + ",public"}})
+    engine = create_async_engine(async_url(raw_url),
+                                 pool_size=pool, max_overflow=0, connect_args={"server_settings": {"search_path": schema + PUBLIC_FALLBACK}})
     try:
         async with engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
@@ -122,9 +129,9 @@ async def shared_team(client, pool, config):
 
     raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
     validate_database_target(raw_url)
-    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+    engine = create_async_engine(async_url(raw_url),
         pool_size=pool, max_overflow=0,
-        connect_args={"server_settings": {"search_path": config["schema"] + ",public"}})
+        connect_args={"server_settings": {"search_path": config["schema"] + PUBLIC_FALLBACK}})
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def override():
@@ -151,18 +158,20 @@ async def prepare_shared(args):
 
     schema = None
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
-            async with isolated_team(client, args.pool, keep_schema=True) as (team, _engine, schema):
-                total = args.count * args.processes
-                position, today = await _prepare(team, total)
-                vacancy = (await team.api(0, "/vacancies"))["items"][0]
-                vacancy_id = vacancy["id"]
-                if f"余 {total} 人" not in vacancy["label"]:
-                    raise RuntimeError("共享招聘需求名额与候选人样本数不一致")
-                config = {"schema": schema, "org": team.org,
-                    "other": team.other, "ids": team.ids, "users": team.users, "headers": team.headers,
-                    "candidates": team.candidates, "position": position, "today": today,
-                    "vacancy_id": vacancy_id}
+        async with (
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client,
+            isolated_team(client, args.pool, keep_schema=True) as (team, _engine, schema),
+        ):
+            total = args.count * args.processes
+            position, today = await _prepare(team, total)
+            vacancy = (await team.api(0, "/vacancies"))["items"][0]
+            vacancy_id = vacancy["id"]
+            if f"余 {total} 人" not in vacancy["label"]:
+                raise RuntimeError("共享招聘需求名额与候选人样本数不一致")
+            config = {"schema": schema, "org": team.org,
+                "other": team.other, "ids": team.ids, "users": team.users, "headers": team.headers,
+                "candidates": team.candidates, "position": position, "today": today,
+                "vacancy_id": vacancy_id}
         return config
     except BaseException:
         if schema:
@@ -324,8 +333,10 @@ async def run(args: argparse.Namespace) -> dict:
     timings = defaultdict(list)
     successes = defaultdict(list)
     failures = defaultdict(int)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
-      async with team_for_run(client, args) as (team, engine, position, today, offset):
+    async with (
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client,
+        team_for_run(client, args) as (team, engine, position, today, offset),
+    ):
         batches = {kind: list(range(offset, offset + args.count)) for kind in KINDS}
         samples, peak = collect_pool(engine, team)
         semaphore = asyncio.Semaphore(args.concurrency)
@@ -425,9 +436,9 @@ async def reconcile_shared(config):
 
     raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
     validate_database_target(raw_url)
-    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+    engine = create_async_engine(async_url(raw_url),
         pool_size=1, max_overflow=0,
-        connect_args={"server_settings": {"search_path": config["schema"] + ",public"}})
+        connect_args={"server_settings": {"search_path": config["schema"] + PUBLIC_FALLBACK}})
     try:
         async with engine.connect() as db:
             completed = dict((await db.execute(select(FlowRun.kind, func.count())
@@ -447,7 +458,7 @@ async def drop_shared(config):
 
     raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
     validate_database_target(raw_url)
-    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+    engine = create_async_engine(async_url(raw_url),
                                  pool_size=1, max_overflow=0)
     try:
         async with engine.begin() as conn:

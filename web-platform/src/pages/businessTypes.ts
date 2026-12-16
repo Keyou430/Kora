@@ -72,7 +72,20 @@ export const labels: Record<string, string> = {
   rating_comment: "评价",
   assignee_id: "经办成员",
 };
+function scopeLabel(filter: string) {
+  const separator = filter.indexOf("=");
+  if (separator < 0) return filter;
+  const key = filter.slice(0, separator);
+  const value = filter.slice(separator + 1);
+  if (key === "kind" && Object.hasOwn(templates, value)) return titleOf(value);
+  if (key === "stage" && Object.hasOwn(stages, value)) return stages[value];
+  if (key === "number") return "编号 " + value;
+  if (key === "linked_to") return "关联单据 #" + value;
+  return filter;
+}
+
 export function displayField(key: string, value: string | number) {
+  if (key === "scope") return String(value).split("、").map(scopeLabel).join("、");
   if (key === "employment") {
     const types: Record<string, string> = { probation: "试用期", active: "在职", departed: "已离职" };
     return types[value] ?? value;

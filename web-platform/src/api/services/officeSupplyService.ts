@@ -2,7 +2,7 @@ import type { ApiClient } from "../client";
 
 export type Supplier = { id: number; name: string; is_active: boolean; contact_name?: string | null; phone?: string | null; email?: string | null; address?: string | null };
 export type StockLocation = { id: number; code: string; name: string; unit_id: number | null };
-export type StockTransfer = { id: number; request_id: number; item?: string; source_location_id: number; target_location_id: number; quantity: number; reason: string; source_balance?: number; target_balance?: number; available?: number; at?: string };
+export type StockTransfer = { id: number; request_id: number; item?: string; unit?: string; source_location_id: number; target_location_id: number; quantity: number; reason: string; source_balance?: number; target_balance?: number; available?: number; at?: string };
 export type BatchLocationStock = { location_id: number; code: string; name: string; available: number };
 type Items<T> = { items: T[] };
 

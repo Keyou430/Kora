@@ -8,6 +8,8 @@ down_revision = "20261216_0036"
 branch_labels = None
 depends_on = None
 
+MEMBER_COLUMNS = ["organization_memberships.organization_id", "organization_memberships.id"]
+
 
 def upgrade():
     op.create_table(
@@ -23,7 +25,7 @@ def upgrade():
         sa.UniqueConstraint("organization_id", "id"),
         sa.ForeignKeyConstraint(
             ["organization_id", "author_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
     )
@@ -42,12 +44,12 @@ def upgrade():
         ),
         sa.ForeignKeyConstraint(
             ["organization_id", "sender_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["organization_id", "recipient_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
     )

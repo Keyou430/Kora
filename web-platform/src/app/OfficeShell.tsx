@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { AppRuntime } from "./appRuntime";
 import type { UserResponse } from "../api/services/authService";
 import { OfficePage } from "../pages/OfficePage";
 import { ReportReviewPage } from "../pages/PipelinePage";
 import { InboxPage } from "../pages/InboxPage";
-import { MessagesPage } from "../pages/MessagesPage";
 import { ChatPage } from "../pages/ChatPage";
 import { PortalPage } from "../pages/PortalPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
@@ -18,6 +17,8 @@ import { appRoutes } from "./routes";
 import { useCommand, useOfficeQuery } from "../pages/officeHooks";
 import "./office.css";
 import "./workspace.css";
+
+const MessagesPage = lazy(async () => ({ default: (await import("../pages/MessagesPage")).MessagesPage }));
 
 type Props = { runtime: AppRuntime; route: string; reviewId?: string };
 export function OfficeShell({ runtime, route, reviewId }: Props) {
@@ -192,7 +193,9 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           {route === "inbox" && (reviewId === undefined
             ? <InboxPage service={service} />
             : <ReportReviewPage key={reviewId} service={services.pipeline} reviewId={reviewId} />)}
-          {route === "messages" && <MessagesPage service={service} notifications={service.notifications} admin={admin} />}
+          {route === "messages" && <Suspense fallback={<p>正在读取消息…</p>}>
+            <MessagesPage service={service} notifications={service.notifications} admin={admin} />
+          </Suspense>}
           {route === "organization" && (
             <OrganizationPage
               runtime={runtime}

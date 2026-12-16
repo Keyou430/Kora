@@ -1,15 +1,13 @@
 import { useCallback, useState, type FormEvent } from "react";
 import type { OfficeService, StockBatch } from "../api/services/officeService";
-import type { BatchLocationStock, StockLocation, StockTransfer } from "../api/services/officeSupplyService";
+import type { BatchLocationStock, StockLocation, StockTransfer, Supplier } from "../api/services/officeSupplyService";
 import { dateLabel, formText, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback } from "./officeUi";
 
-function SupplySetup({ service, locations, reloadLocations, transfers, reloadTransfers }: Readonly<{
+function SupplySetup({ service, locations, reloadLocations, transfers, suppliers, reloadSuppliers }: Readonly<{
   service: OfficeService; locations: StockLocation[]; reloadLocations: () => void;
-  transfers: StockTransfer[];
-  reloadTransfers: () => void;
+  transfers: StockTransfer[]; suppliers: Supplier[]; reloadSuppliers: () => void;
 }>) {
-  const suppliers = useOfficeQuery(useCallback(() => service.supply.suppliers(), [service]), false);
   const cmd = useCommand();
   function submit(event: FormEvent<HTMLFormElement>, kind: "supplier" | "location") {
     event.preventDefault();
@@ -19,7 +17,7 @@ function SupplySetup({ service, locations, reloadLocations, transfers, reloadTra
       if (kind === "supplier") {
         await service.supply.addSupplier({ name: formText(form, "name"), contact_name: formText(form, "contact_name"),
           phone: formText(form, "phone"), email: formText(form, "email"), address: formText(form, "address") });
-        suppliers.reload();
+        reloadSuppliers();
       } else {
         await service.supply.addLocation({ code: formText(form, "code"), name: formText(form, "name"),
           unit_id: Number(form.get("unit_id")) || null });
@@ -50,26 +48,27 @@ function SupplySetup({ service, locations, reloadLocations, transfers, reloadTra
     </div>
     {cmd.error && <p role="alert">{cmd.error}</p>}
     <h4>供应商目录</h4>
-    {suppliers.value?.items.map((row) => <p key={row.id}>{row.name}{row.contact_name && ` · ${row.contact_name}`} {row.phone}</p>)}
+    {suppliers.map((row) => <p key={row.id}>{row.name}{row.contact_name && ` · ${row.contact_name}`} {row.phone}</p>)}
     <h4>当前组织库位</h4>
     {locations.map((row) => <p key={row.id}>{row.code} · {row.name}</p>)}
     <h4>最近库存调拨</h4>
     {transfers.map((row) => <p key={row.id}>批次 #{row.request_id} · {row.item} · {row.quantity} {row.unit} · {row.source_location_id} → {row.target_location_id} · {row.reason}</p>)}
-    {!suppliers.value && <Feedback error={suppliers.error} reload={suppliers.reload} />}
+    {!transfers.length && <p>暂无调拨记录</p>}
   </details>;
 }
 
-function TransferForm({ service, row, reload, reloadTransfers, locations }: Readonly<{
-  service: OfficeService; row: StockBatch; reload: () => void; reloadTransfers: () => void; locations: StockLocation[];
+function TransferForm({ service, row, reloadTransfers, locations }: Readonly<{
+  service: OfficeService; row: StockBatch; reloadTransfers: () => void; locations: StockLocation[];
 }>) {
   const cmd = useCommand();
   const stock = useOfficeQuery(useCallback(() => service.supply.batchLocations(row.request_id),
     [service, row.request_id]), false);
   const [source, setSource] = useState<number>();
   const [target, setTarget] = useState<number>();
-  const available = !stock.value?.initialized
-    ? source ? stock.value?.unassigned_available ?? 0 : 0
-    : stock.value.items.find((location: BatchLocationStock) => location.location_id === source)?.available ?? 0;
+  const unassigned = source ? stock.value?.unassigned_available ?? 0 : 0;
+  const available = stock.value?.initialized
+    ? stock.value.items.find((location: BatchLocationStock) => location.location_id === source)?.available ?? 0
+    : unassigned;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = event.currentTarget;
@@ -80,7 +79,8 @@ function TransferForm({ service, row, reload, reloadTransfers, locations }: Read
         target_location_id: Number(form.get("target_location_id")),
         quantity: Number(form.get("quantity")), reason: formText(form, "reason") });
       target.reset();
-      reload();
+      setSource(undefined);
+      setTarget(undefined);
       stock.reload();
       reloadTransfers();
     });
@@ -102,14 +102,13 @@ function TransferForm({ service, row, reload, reloadTransfers, locations }: Read
     <label>调拨数量<input name="quantity" type="number" min={1} max={available} required /></label>
     <label>调拨说明<input name="reason" required maxLength={300} /></label>
     {cmd.error && <p role="alert">{cmd.error}</p>}
-    <button type="submit" disabled={cmd.pending || locations.length < 2 || available < 1}>确认调拨</button>
+    <button type="submit" disabled={cmd.pending || locations.length < 2 || available < 1 || source === target}>确认调拨</button>
     {locations.length < 2 && <small>请先登记至少两个当前组织库位。</small>}
     {stock.error && <p role="alert">{stock.error}。请先将其它库位的库存调回首次调出库位。</p>}
   </form>;
 }
 
-function SupplierLink({ service, row, reload }: Readonly<{ service: OfficeService; row: StockBatch; reload: () => void }>) {
-  const suppliers = useOfficeQuery(useCallback(() => service.supply.suppliers(), [service]), false);
+function SupplierLink({ service, row, reload, suppliers }: Readonly<{ suppliers: Supplier[]; service: OfficeService; row: StockBatch; reload: () => void }>) {
   const cmd = useCommand();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,11 +118,11 @@ function SupplierLink({ service, row, reload }: Readonly<{ service: OfficeServic
       reload();
     });
   }
-  return <form className="hx-actions" onSubmit={submit}>
+  return <form className="hx-actions hx-supplier-link" onSubmit={submit}>
     <strong>关联供应商：{row.supplier ?? "未关联"}</strong>
-    <select name="supplier_id" required defaultValue=""><option value="">选择供应商</option>
-      {suppliers.value?.items.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
-    <button type="submit" disabled={cmd.pending || !suppliers.value?.items.length}>保存关联</button>
+    <select name="supplier_id" aria-label="选择供应商" required defaultValue=""><option value="">选择供应商</option>
+      {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
+    <button type="submit" disabled={cmd.pending || !suppliers.length}>保存关联</button>
     {cmd.error && <p role="alert">{cmd.error}</p>}
   </form>;
 }
@@ -132,7 +131,7 @@ const labels: Record<string, string> = {
   receive: "采购入库", issue: "领用出库", return: "供应商退货", count: "盘点校正", threshold: "设置预警线",
 };
 
-function Batch({ service, row, reload, reloadTransfers, locations }: Readonly<{ service: OfficeService; row: StockBatch; reload: () => void; reloadTransfers: () => void; locations: StockLocation[] }>) {
+function Batch({ service, row, reload, reloadTransfers, locations, suppliers }: Readonly<{ suppliers: Supplier[]; service: OfficeService; row: StockBatch; reload: () => void; reloadTransfers: () => void; locations: StockLocation[] }>) {
   const history = useOfficeQuery(useCallback(() => service.stockHistory(row.request_id), [service, row.request_id]));
   const [action, setAction] = useState("issue");
   const cmd = useCommand();
@@ -163,20 +162,24 @@ function Batch({ service, row, reload, reloadTransfers, locations }: Readonly<{ 
       {event.action === "threshold" && "　预警线 " + event.threshold}　{event.reason}
     </p>) : <Feedback error={history.error} reload={history.reload} />}
     <h4>同组织库位调拨</h4>
-    <SupplierLink service={service} row={row} reload={reload} />
-    <TransferForm service={service} row={row} reload={reload} reloadTransfers={reloadTransfers} locations={locations} />
+    <SupplierLink suppliers={suppliers} service={service} row={row} reload={reload} />
+    <TransferForm service={service} row={row} reloadTransfers={reloadTransfers} locations={locations} />
   </div>;
 }
 
 export function StockLedger({ service }: Readonly<{ service: OfficeService }>) {
   const { value, error, reload } = useOfficeQuery(useCallback(() => service.stock(), [service]), false);
   const locations = useOfficeQuery(useCallback(() => service.supply.locations(), [service]), false);
+  const suppliers = useOfficeQuery(useCallback(() => service.supply.suppliers(), [service]), false);
   const transfers = useOfficeQuery(useCallback(() => service.supply.transfers(), [service]), false);
   const [id, setId] = useState<number>();
   if (!value) return <Feedback error={error} reload={reload} />;
   return <section className="hx-stack">
-    <SupplySetup service={service} locations={locations.value?.items ?? []} reloadLocations={locations.reload}
-      transfers={transfers.value?.items ?? []} reloadTransfers={transfers.reload} />
+    {suppliers.error && <Feedback error={suppliers.error} reload={suppliers.reload} />}
+    <SupplySetup suppliers={suppliers.value?.items ?? []} reloadSuppliers={suppliers.reload} service={service} locations={locations.value?.items ?? []} reloadLocations={locations.reload}
+      transfers={transfers.value?.items ?? []} />
+    {locations.error && <Feedback error={locations.error} reload={locations.reload} />}
+    {transfers.error && <Feedback error={transfers.error} reload={transfers.reload} />}
     <div className="hx-title"><h3>批次可用库存 · {value.items.filter((b) => b.low).length} 项预警</h3>
       <button onClick={reload}>刷新库存</button>
     </div>
@@ -189,7 +192,7 @@ export function StockLedger({ service }: Readonly<{ service: OfficeService }>) {
           {id === b.request_id ? "收起" : "操作与流水"}
         </button>
       </div>
-      {id === b.request_id && <Batch row={b} service={service} reload={reload} reloadTransfers={transfers.reload} locations={locations.value?.items ?? []} />}
+      {id === b.request_id && <Batch suppliers={suppliers.value?.items ?? []} row={b} service={service} reload={reload} reloadTransfers={transfers.reload} locations={locations.value?.items ?? []} />}
     </article>)}
   </section>;
 }

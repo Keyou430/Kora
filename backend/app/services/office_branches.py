@@ -35,6 +35,16 @@ def validate_group(kind, group):
         raise HTTPException(422, "同一并行组最多允许 100 人")
 
 
+def validate_returns(kind, group, parallel, earlier):
+    for index, node in enumerate(group):
+        if node.action != "approve":
+            continue
+        if node.return_to and (kind in ("project", "report") or node.return_to not in earlier):
+            raise HTTPException(422, "审批仅能退回此前无条件审批节点或并行组起点")
+        if not conditions(node) and (not parallel or index == 0):
+            earlier.add(node.key)
+
+
 def validate(kind, nodes):
     earlier = set()
     seen = set()
@@ -45,13 +55,7 @@ def validate(kind, nodes):
                 raise HTTPException(422, "同一并行组的分支必须相邻")
             seen.add(key)
             validate_group(kind, group)
-        for index, n in enumerate(group):
-            if n.action != "approve":
-                continue
-            if n.return_to and (kind in ("project", "report") or n.return_to not in earlier):
-                raise HTTPException(422, "审批仅能退回此前无条件审批节点或并行组起点")
-            if not conditions(n) and (not key or index == 0):
-                earlier.add(n.key)
+        validate_returns(kind, group, bool(key), earlier)
 
 
 def join(nodes):

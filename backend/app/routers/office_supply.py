@@ -69,7 +69,9 @@ async def suppliers(db: DB, ctx: Apply):
     return {"items": [_supplier(row, admin) for row in rows]}
 
 
-@router.post("/suppliers", status_code=201)
+@router.post("/suppliers", status_code=201, responses={
+    409: {"description": "供应商名称重复"},
+})
 async def add_supplier(db: DB, ctx: Admin, data: SupplierInput,
                        key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")]):
     cmd = await begin(db, ctx, "supplier_create", None, data, key)
@@ -96,10 +98,12 @@ async def locations(db: DB, ctx: Apply):
                             .where(OfficeStockLocation.organization_id == ctx.organization_id,
                                    OfficeStockLocation.is_active.is_(True))
                             .order_by(OfficeStockLocation.id))
-    return {"items": [dict(id=r.id, code=r.code, name=r.name, unit_id=r.unit_id) for r in rows]}
+    return {"items": [{"id": r.id, "code": r.code, "name": r.name, "unit_id": r.unit_id} for r in rows]}
 
 
-@router.post("/purchases/supplier")
+@router.post("/purchases/supplier", responses={
+    404: {"description": "采购单或供应商不可用"},
+})
 async def link_purchase_supplier(db: DB, ctx: Admin, data: PurchaseSupplierInput,
                                  key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")]):
     cmd = await begin(db, ctx, "purchase_supplier_link", data.request_id, data, key)
@@ -120,7 +124,10 @@ async def link_purchase_supplier(db: DB, ctx: Admin, data: PurchaseSupplierInput
         "supplier_id": supplier.id, "supplier": supplier.name}, {"supplier_id": supplier.id})
 
 
-@router.post("/locations", status_code=201)
+@router.post("/locations", status_code=201, responses={
+    404: {"description": "部门不可用"},
+    409: {"description": "库位编码重复"},
+})
 async def add_location(db: DB, ctx: Admin, data: LocationInput,
                        key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")]):
     cmd = await begin(db, ctx, "stock_location_create", None, data, key)
@@ -172,7 +179,11 @@ async def batch_locations(db: DB, ctx: Admin, request_id: int):
                        "available": 0 if balances is None else max(0, balances.get(r.id, 0))} for r in rows]}
 
 
-@router.post("/transfers", status_code=201)
+@router.post("/transfers", status_code=201, responses={
+    404: {"description": "批次或库位不可用"},
+    409: {"description": "调出库位余额不足或需调回原库位"},
+    422: {"description": "调出和调入库位必须不同"},
+})
 async def transfer(db: DB, ctx: Admin,
                    data: TransferInput,
                    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")]):
@@ -225,7 +236,7 @@ async def transfer_history(db: DB, ctx: Admin):
             .where(OfficeStockTransfer.organization_id == ctx.organization_id)
             .order_by(OfficeStockTransfer.id.desc()).limit(100))
     rows = await db.execute(stmt)
-    return {"items": [{"id": t.id, "request_id": t.request_id, "item": fields["item"],
+    return {"items": [{"id": t.id, "request_id": t.request_id, "item": fields["item"], "unit": fields["unit"],
         "quantity": t.quantity, "source_location_id": t.source_location_id,
         "target_location_id": t.target_location_id, "reason": t.reason, "at": t.created_at}
         for t, fields in rows]}

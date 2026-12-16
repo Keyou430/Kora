@@ -100,8 +100,9 @@ async def test_template_dispatch_is_idempotent_and_receipts_are_sender_scoped(te
         await db.flush()
         sent = await office_messages.sent_messages(db, sender)
         assert next(item for item in sent["items"] if item["id"] == msg.id)["read_count"] == 1
+        recipient = context(team, member=0)
         with pytest.raises(HTTPException) as exc:
-            await office_messages.receipts(db, context(team, member=0), msg.id)
+            await office_messages.receipts(db, recipient, msg.id)
         assert exc.value.status_code == 404
 
 
@@ -126,10 +127,12 @@ async def test_escalation_requeues_only_unread_recipients_and_is_idempotent(team
         rows = list(escalations)
         assert len(rows) == 1
         assert rows[0].recipient_id == team.ids[1]
-        assert "值班" not in rows[0].summary and "处理" not in rows[0].summary
+        assert "值班" not in rows[0].summary
+        assert "处理" not in rows[0].summary
         manager_feed = await office_messages.messages(db, context(team, member=1), 0, 30)
         escalated = next(item for item in manager_feed["items"] if item["id"] == rows[0].id)
-        assert escalated["actionable"] is False and escalated["href"] is None
+        assert escalated["actionable"] is False
+        assert escalated["href"] is None
         assert await office_messages.escalate(db, sender, original.id, "different-key") == {
             "id": original.id, "created": 0
         }

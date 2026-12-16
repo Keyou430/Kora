@@ -3,18 +3,19 @@ import type { OfficeService } from "../api/services/officeService";
 import type { OfficeNotificationsService } from "../api/services/officeNotificationsService";
 import { dateLabel, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
-export function MessagesPage({ service, notifications, admin = false }: {
+export function MessagesPage({ service, notifications, admin = false }: Readonly<{
   service: OfficeService;
   notifications?: OfficeNotificationsService;
   admin?: boolean;
-}) {
-  const [offset, page] = useState(0);
+}>) {
+  const [offset, setOffset] = useState(0);
   const [templateName, setTemplateName] = useState("");
   const [templateTitle, setTemplateTitle] = useState("");
   const [templateBody, setTemplateBody] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [requestId, setRequestId] = useState("");
   const [recipients, setRecipients] = useState("");
+  const [formError, setFormError] = useState("");
   const [receiptId, setReceiptId] = useState<number | null>(null);
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.messages(offset), [service, offset]),
@@ -35,7 +36,7 @@ export function MessagesPage({ service, notifications, admin = false }: {
   return (
     <section className="hx-card">
       <div className="hx-title"><h2>消息中心 · {value?.unread ?? 0} 条未读</h2>
-      {!!value?.unread && <button disabled={cmd.pending} onClick={()=>cmd.run(async()=>{await service.readAll();page(0);reload()})}>全部已读</button>}
+      {!!value?.unread && <button disabled={cmd.pending} onClick={()=>cmd.run(async()=>{await service.readAll();setOffset(0);reload()})}>全部已读</button>}
       </div>
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {admin && notifications && <details className="hx-row">
@@ -52,7 +53,7 @@ export function MessagesPage({ service, notifications, admin = false }: {
           <label>模板名称<input required maxLength={80} value={templateName} onChange={e => setTemplateName(e.target.value)} /></label>
           <label>标题<input required maxLength={120} value={templateTitle} onChange={e => setTemplateTitle(e.target.value)} /></label>
           <label>内容<textarea required maxLength={1000} value={templateBody} onChange={e => setTemplateBody(e.target.value)} /></label>
-          <button disabled={cmd.pending}>{templateId ? "更新模板" : "保存模板"}</button>
+          <button type="submit" disabled={cmd.pending}>{templateId ? "更新模板" : "保存模板"}</button>
           {templateId && <button type="button" disabled={cmd.pending} onClick={() => {
             setTemplateId(""); setTemplateName(""); setTemplateTitle(""); setTemplateBody("");
           }}>新建模板</button>}
@@ -70,20 +71,26 @@ export function MessagesPage({ service, notifications, admin = false }: {
           </select></label>
           <label>单据数字 ID（不是 HX 编号）<input type="number" min="1" value={requestId} onChange={e => setRequestId(e.target.value)} /></label>
           <label>收件成员 ID（逗号分隔）<input value={recipients} onChange={e => setRecipients(e.target.value)} /></label>
-          <button disabled={cmd.pending || !templateId || !requestId || !recipients.trim()} onClick={() => void cmd.run(async () => {
+          <button disabled={cmd.pending || !templateId || !requestId || !recipients.trim()} onClick={() => {
             const parts = recipients.split(/[，,]/).map(x => x.trim());
             const ids = parts.map(Number);
-            if (parts.some((part, index) => !/^\d+$/.test(part) || !Number.isSafeInteger(ids[index]) || ids[index] < 1))
-              throw Error("成员 ID 列表含无效项，请修正后重试");
-            await notifications.sendTemplate(Number(templateId), Number(requestId), ids);
-            reload(); reloadSent();
-          })}>发送站内通知</button>
+            if (parts.some((part, index) => !/^\d+$/.test(part) || !Number.isSafeInteger(ids[index]) || ids[index] < 1)) {
+              setFormError("成员 ID 列表含无效项，请修正后重试");
+              return;
+            }
+            setFormError("");
+            void cmd.run(async () => {
+              await notifications.sendTemplate(Number(templateId), Number(requestId), ids);
+              reload(); reloadSent();
+            });
+          }}>发送站内通知</button>
+          {formError && <p role="alert">{formError}</p>}
         </div>
         <p>通知仅写入站内消息和待投递队列；成员 ID 可在组织成员管理中查看。</p>
       </details>}
       {notifications && <details className="hx-row">
         <summary>我发送的通知 · {sent?.items.length ?? 0}</summary>
-        {sent?.items.map(row => <div key={row.id} className="hx-row">
+        {sent?.items.map(row => <div key={row.id} className="hx-row hx-sent-message">
           <span>{row.summary} · 单据 #{row.request_id} · {row.read_count}/{row.recipient_count} 人已读</span>
           <small>{dateLabel(row.sent_at)}</small>
           <button onClick={() => setReceiptId(row.id)}>查看回执</button>
@@ -138,7 +145,7 @@ export function MessagesPage({ service, notifications, admin = false }: {
             <button onClick={reloadReceipts}>刷新回执</button>
             <button onClick={() => setReceiptId(null)}>关闭</button>
           </section>}
-          <Pager offset={offset} total={value.total} change={page} />
+          <Pager offset={offset} total={value.total} change={setOffset} />
         </>
       )}
     </section>

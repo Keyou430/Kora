@@ -56,14 +56,40 @@ it("rejects partial member ID lists and accepts Chinese comma separators", async
   } as unknown as OfficeNotificationsService;
   render(<MessagesPage service={service} notifications={notifications} admin />);
   fireEvent.click(await screen.findByText("管理员通知模板"));
+  await screen.findByRole("option", { name: "值班 · 提醒" });
   fireEvent.change(screen.getByLabelText("选择模板"), { target: { value: "9" } });
   fireEvent.change(screen.getByLabelText("单据数字 ID（不是 HX 编号）"), { target: { value: "44" } });
   const members = screen.getByLabelText("收件成员 ID（逗号分隔）");
   fireEvent.change(members, { target: { value: "12，abc" } });
-  fireEvent.click(screen.getByText("发送站内通知"));
+  const send = screen.getByText("发送站内通知");
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
   await screen.findByText("成员 ID 列表含无效项，请修正后重试");
   expect(notifications.sendTemplate).not.toHaveBeenCalled();
   fireEvent.change(members, { target: { value: "12，13" } });
-  fireEvent.click(screen.getByText("发送站内通知"));
+  fireEvent.click(send);
   await waitFor(() => expect(notifications.sendTemplate).toHaveBeenCalledWith(9, 44, [12, 13]));
+});
+
+it("shows the sender's receipts and queues only the listed failed jobs", async () => {
+  const service = { messages: vi.fn().mockResolvedValue({ items: [], unread: 0, total: 0 }) };
+  const notifications = {
+    templates: vi.fn().mockResolvedValue({ items: [] }),
+    sent: vi.fn().mockResolvedValue({ items: [{ id: 8, summary: "核对", request_id: 17, read_count: 0, recipient_count: 1 }] }),
+    receipts: vi.fn().mockResolvedValue({ items: [{ recipient_id: 12, read_at: null }] }),
+    escalate: vi.fn().mockResolvedValue({ created: 1 }),
+    failedJobs: vi.fn().mockResolvedValue({ items: [{ id: 99, channel: "email", attempts: 5 }] }),
+    retry: vi.fn().mockResolvedValue({ retried: 1 }),
+  };
+  render(<MessagesPage service={service as unknown as OfficeService}
+    notifications={notifications as unknown as OfficeNotificationsService} admin />);
+  fireEvent.click(await screen.findByText("我发送的通知 · 1"));
+  fireEvent.click(screen.getByText("查看回执"));
+  await screen.findByText("成员 #12");
+  expect(notifications.receipts).toHaveBeenCalledWith(8);
+  fireEvent.click(screen.getByText("催办升级未读成员"));
+  await waitFor(() => expect(notifications.escalate).toHaveBeenCalledWith(8));
+  fireEvent.click(screen.getByText("投递失败重试 · 1"));
+  fireEvent.click(screen.getByText("重新排队全部失败任务"));
+  await waitFor(() => expect(notifications.retry).toHaveBeenCalledWith([99]));
 });

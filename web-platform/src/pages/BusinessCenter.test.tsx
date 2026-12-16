@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom/vitest";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OfficeService, Workflow } from "../api/services/officeService";
+import { StockLedger } from "./StockLedger";
+import { displayField } from "./businessTypes";
 import { BusinessPage } from "./BusinessPage";
 import { OfficeAssistant } from "./OfficeAssistant";
 import { OperationsMetrics } from "./OperationsMetrics";
@@ -155,4 +157,43 @@ it("prepares the selected training plan without submitting from the briefing", a
   fireEvent.click(await screen.findByRole("button", { name: "报名通识课" }));
   expect(screen.getByRole("textbox")).toHaveValue("报名培训 9 参加业务学习");
   expect(propose).toHaveBeenCalledTimes(1);
+});
+
+it("keeps stock history open, rejects same-location transfers and refreshes the ledger", async () => {
+  const supply = {
+    suppliers: vi.fn().mockResolvedValue({ items: [{ id: 5, name: "文具公司" }] }),
+    locations: vi.fn().mockResolvedValue({ items: [{ id: 1, code: "A", name: "中心仓" }, { id: 2, code: "B", name: "部门仓" }] }),
+    transfers: vi.fn().mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [
+      { id: 1, request_id: 33, item: "打印纸", quantity: 2, unit: "箱", source_location_id: 1, target_location_id: 2, reason: "分部使用" },
+    ] }),
+    batchLocations: vi.fn().mockResolvedValue({ initialized: false, unassigned_available: 8, items: [] }),
+    transfer: vi.fn().mockResolvedValue({ id: 1 }),
+  };
+  const service = { supply, stock: vi.fn().mockResolvedValue({ items: [
+    { request_id: 33, item: "打印纸", unit: "箱", available: 8, order: "PO-33", returned: 0, threshold: 0 },
+  ] }), stockHistory: vi.fn().mockResolvedValue({ items: [] }) };
+  render(<StockLedger service={service as unknown as OfficeService} />);
+  fireEvent.click(await screen.findByText("供应商与库位管理"));
+  fireEvent.click(screen.getByText("操作与流水"));
+  await screen.findByText(/批次总可用 8/);
+  const source = screen.getByLabelText("调出库位");
+  const target = screen.getByLabelText("调入库位");
+  fireEvent.change(source, { target: { value: "1" } });
+  fireEvent.change(target, { target: { value: "1" } });
+  const submit = screen.getByText("确认调拨");
+  expect(submit).toBeDisabled();
+  fireEvent.change(target, { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("调拨数量"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("调拨说明"), { target: { value: "分部使用" } });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByText(/打印纸 · 2 箱/)).toBeVisible();
+  expect(supply.transfer).toHaveBeenCalledWith({ request_id: 33, source_location_id: 1, target_location_id: 2, quantity: 2, reason: "分部使用" });
+  expect(service.stock).toHaveBeenCalledTimes(1);
+});
+
+it("renders the export scope in Chinese and preserves the supplied business number", () => {
+  expect(displayField("scope", "kind=leave、number=HX-100、stage=completed、linked_to=7"))
+    .toBe("请假申请、编号 HX-100、已办结、关联单据 #7");
+  expect(displayField("scope", "全部可见单据")).toBe("全部可见单据");
 });

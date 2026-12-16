@@ -13,6 +13,7 @@ from app.models.office_business import BusinessDetail as Detail
 from app.schemas.office import Version
 from app.services import office_requests as requests
 from app.services.office_center import detail_scope
+from app.services.office_recruit import used_offers
 from app.services.office_commands import begin, finish, notify
 
 
@@ -47,7 +48,7 @@ async def records(db, ctx, kind, term, offset):
     title = fields["target_position" if kind == "candidate" else "title"].as_string()
     private = await current_scope(db, ctx)
     stmt = (select(Request.id, Request.number, name.label("name"), Request.status, title.label("title"),
-                   fields, private.label("can_read_private"))
+                   Request.applicant_id, fields, private.label("can_read_private"))
             .select_from(Request)
             .join(Detail, (Detail.request_id == Request.id) & (Detail.organization_id == org))
             .join(Member, (Member.id == Request.applicant_id) & (Member.organization_id == org))
@@ -63,8 +64,15 @@ async def records(db, ctx, kind, term, offset):
     items = []
     keys = (("profile", "interview_at", "interview_location") if kind == "candidate"
             else ("date", "instructor", "checked_in_at", "score", "assessment"))
-    for r in await db.execute(stmt.order_by(Request.id.desc()).limit(30).offset(offset)):
+    rows = (await db.execute(stmt.order_by(Request.id.desc()).limit(30).offset(offset))).all()
+    # 档案可见不表示可以代办入职，入口只发给持有本人未用录用记录的成员。
+    offers = {r.id for r in rows if kind == "candidate" and r.status == "approved"
+              and r.applicant_id == ctx.membership.id}
+    offers -= await used_offers(db, org, ctx.membership.id, offers)
+    for r in rows:
         allowed = visible_fields(kind, r.fields, r.can_read_private)
         items.append({"id": r.id, "number": r.number, "name": r.name, "status": r.status, "title": r.title,
                       **{k: allowed.get(k) for k in keys}})
+        if r.id in offers:
+            items[-1]["onboard_position_id"] = r.fields["position_id"]
     return {"items": items, "total": total}

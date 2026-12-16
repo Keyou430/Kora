@@ -27,13 +27,15 @@ async def test_transfer_is_internal_scoped_conserves_stock_and_replays_once(team
     await team.api(4, "/supply/purchases/supplier", {"request_id": batch["request_id"],
                    "supplier_id": supplier["id"]}, key="link-supplier", expect=200)
     linked = (await team.api(4, "/stock"))["items"][0]
-    assert linked["supplier_id"] == supplier["id"] and linked["supplier"] == supplier["name"]
+    assert linked["supplier_id"] == supplier["id"]
+    assert linked["supplier"] == supplier["name"]
     await team.api(4, "/supply/locations", {"code": "MAIN", "name": "总仓"}, key="loc-main", expect=201)
     await team.api(4, "/supply/locations", {"code": "DEPT", "name": "部门仓"}, key="loc-dept", expect=201)
     locations = (await team.api(4, "/supply/locations"))["items"]
     assert len(locations) == 2
     before = await team.api(4, f"/supply/batches/{batch['request_id']}/locations")
-    assert not before["initialized"] and before["unassigned_available"] == batch["available"]
+    assert not before["initialized"]
+    assert before["unassigned_available"] == batch["available"]
     assert all(item["available"] == 0 for item in before["items"])
     await team.api(1, "/supply/transfers", {"request_id": batch["request_id"],
                    "source_location_id": locations[0]["id"], "target_location_id": locations[1]["id"],
@@ -46,7 +48,8 @@ async def test_transfer_is_internal_scoped_conserves_stock_and_replays_once(team
     assert replay == moved
     assert moved["source_balance"] + moved["target_balance"] == batch["available"]
     after = await team.api(4, f"/supply/batches/{batch['request_id']}/locations")
-    assert after["initialized"] and not after["needs_return"]
+    assert after["initialized"]
+    assert not after["needs_return"]
     assert sum(item["available"] for item in after["items"]) == batch["available"]
     await team.api(4, "/stock", {"request_id": batch["request_id"], "action": "issue",
                    "quantity": 7, "reason": "批次领用"}, key="issue-after-transfer", expect=409)
@@ -54,7 +57,8 @@ async def test_transfer_is_internal_scoped_conserves_stock_and_replays_once(team
         source_location_id=locations[1]["id"], target_location_id=locations[0]["id"], quantity=2),
         key="transfer-back-1", expect=201)
     restored = await team.api(4, f"/supply/batches/{batch['request_id']}/locations")
-    assert not restored["needs_return"] and sum(item["available"] for item in restored["items"]) == batch["available"]
+    assert not restored["needs_return"]
+    assert sum(item["available"] for item in restored["items"]) == batch["available"]
     await team.api(4, "/stock", {"request_id": batch["request_id"], "action": "issue",
                    "quantity": 7, "reason": "批次领用"}, key="issue-after-return")
     assert (await team.api(4, "/stock"))["items"][0]["available"] == 1

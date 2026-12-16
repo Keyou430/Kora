@@ -138,6 +138,7 @@ function PilotHome({office,service,showSystemsLink,showAccessLink}:Readonly<{off
       <div className="hx-stack">
         <InboxPage service={office} compact/>
         <Progress service={office}/>
+        {(showSystemsLink||showAccessLink)&&<section className="hx-card" aria-label="组织管理快捷入口"><h2>组织管理</h2><div className="hx-quick">{showSystemsLink&&<a href="/systems">子系统入口</a>}{showAccessLink&&<a href="/access">授权管理</a>}</div></section>}
       </div>
       <div className="hx-stack">
       <section className="hx-card"><h2>常用服务</h2>
@@ -152,7 +153,6 @@ function PilotHome({office,service,showSystemsLink,showAccessLink}:Readonly<{off
       </section>
       </div>
     </div>
-    {(showSystemsLink||showAccessLink)&&<section className="hx-card" aria-label="组织管理快捷入口"><h2>组织管理</h2><div className="hx-quick">{showSystemsLink&&<a href="/systems">子系统入口</a>}{showAccessLink&&<a href="/access">授权管理</a>}</div></section>}
   </>;
 }
 

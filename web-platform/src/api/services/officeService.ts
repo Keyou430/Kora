@@ -15,7 +15,7 @@ export type Catalog = {
 };
 export type PersonnelRecord = {
   id: number; name: string; title: string; number: string; status: string;
-  profile?: string; interview_at?: string; interview_location?: string; date?: string;
+  onboard_position_id?: number; profile?: string; interview_at?: string; interview_location?: string; date?: string;
   score?: number | null; assessment?: string; checked_in_at?: string; instructor?: string;
 };
 export type StockBatch = {

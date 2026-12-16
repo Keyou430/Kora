@@ -326,3 +326,25 @@
     grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
   }
 }
+
+.hx-workspace .hx-supplier-link {
+  justify-content: flex-start;
+  margin-block: 12px 20px;
+}
+.hx-workspace .hx-supplier-link select {
+  flex: 1 1 150px;
+}
+.hx-workspace .hx-step h4 {
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+@media (max-width: 640px) {
+  .hx-workspace .hx-sent-message > span:first-child {
+    flex: 1 0 100%;
+    white-space: pre-wrap;
+  }
+  .hx-workspace .hx-sent-message small {
+    order: 0;
+  }
+}

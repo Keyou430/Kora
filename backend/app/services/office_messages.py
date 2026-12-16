@@ -1,7 +1,8 @@
 from datetime import datetime, UTC, timedelta
 import hashlib
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, PositiveInt
+from pydantic import Field, PositiveInt
+from app.schemas.office import Input
 from sqlalchemy import select, func, or_
 from app.models import OfficeMessage, OfficeRequest, OrganizationMembership, User
 from app.models.office_notifications import OfficeNotificationReceipt, OfficeNotificationTemplate
@@ -10,18 +11,18 @@ from app.services.office_commands import begin, finish
 from app.services.office_delivery import enqueue
 
 
-class TemplateInput(BaseModel):
-    name: str = Field(min_length=1, max_length=80, pattern=r".*\S.*")
-    title: str = Field(min_length=1, max_length=120, pattern=r".*\S.*")
-    body: str = Field(min_length=1, max_length=1000, pattern=r".*\S.*")
+class TemplateInput(Input):
+    name: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=1000)
 
 
-class SendTemplateInput(BaseModel):
+class SendTemplateInput(Input):
     request_id: PositiveInt
     recipient_ids: list[PositiveInt] = Field(min_length=1, max_length=100)
 
 
-class RetryInput(BaseModel):
+class RetryInput(Input):
     job_ids: list[PositiveInt] = Field(min_length=1, max_length=100)
 
 
@@ -68,29 +69,25 @@ async def messages(db, ctx, offset, limit):
             return "/services?tab=monitor"
         return links.get(message.flow_run_id)
 
-    return dict(
-        total=total,
-        unread=unread,
-        items=[
-            dict(
-                id=m.id,
-                request_id=m.request_id,
-                href=message_href(m),
-                summary=(
+    return {
+        "total": total,
+        "unread": unread,
+        "items": [
+            {
+                "id": m.id,
+                "request_id": m.request_id,
+                "href": message_href(m),
+                "summary": (
                     "任务已结束" if m.event_key.startswith(("flow/", "due/")) else "审批已改派"
-                )
-                if m.superseded_at
-                else m.summary,
-                actionable=(
-                    m.superseded_at is None
-                    and not m.event_key.startswith(("cc/", "template/", "escalate/template/"))
-                ),
-                created_at=m.created_at,
-                read_at=m.read_at,
-            )
+                ) if m.superseded_at else m.summary,
+                "actionable": m.superseded_at is None
+                and not m.event_key.startswith(("cc/", "template/", "escalate/template/")),
+                "created_at": m.created_at,
+                "read_at": m.read_at,
+            }
             for m in rows
         ],
-    )
+    }
 
 
 async def templates(db, ctx):
@@ -99,7 +96,7 @@ async def templates(db, ctx):
         .where(OfficeNotificationTemplate.organization_id == ctx.organization_id)
         .order_by(OfficeNotificationTemplate.id.desc())
     )
-    return {"items": [dict(id=r.id, name=r.name, title=r.title, body=r.body) for r in rows]}
+    return {"items": [{"id": r.id, "name": r.name, "title": r.title, "body": r.body} for r in rows]}
 
 
 async def create_template(db, ctx, data, key):
@@ -188,7 +185,7 @@ async def send_template(db, ctx, template_id, data, key):
         raise HTTPException(422, "收件人必须是本组织有效的内部成员")
     for membership in recipients:
         summary = f"{template.title}：{template.body}"
-        key_fingerprint = hashlib.sha256(key.encode()).hexdigest()[:24]
+        key_fingerprint = hashlib.sha256(f"{ctx.membership.id}/{key}".encode()).hexdigest()[:24]
         event_key = f"template/{template.id}/{key_fingerprint}/{membership.id}"[:100]
         message = OfficeMessage(
             organization_id=ctx.organization_id,
@@ -223,8 +220,8 @@ async def receipts(db, ctx, message_id):
                OfficeMessage.id == message_id)
         .order_by(OfficeNotificationReceipt.recipient_id)
     )
-    items = [dict(message_id=r.id, summary=r.summary, recipient_id=r.recipient_id,
-                  sent_at=r.sent_at, read_at=r.read_at) for r in rows]
+    items = [{"message_id": r.id, "summary": r.summary, "recipient_id": r.recipient_id,
+                       "sent_at": r.sent_at, "read_at": r.read_at} for r in rows]
     if not items:
         raise HTTPException(404, "找不到发送记录")
     return {"items": items}
@@ -248,9 +245,8 @@ async def sent_messages(db, ctx, limit=30):
         .order_by(func.max(OfficeNotificationReceipt.sent_at).desc(), OfficeMessage.id.desc())
         .limit(limit)
     )
-    return {"items": [dict(id=r.id, summary=r.summary, request_id=r.request_id,
-                           sent_at=r.sent_at, recipient_count=r.recipient_count,
-                           read_count=r.read_count) for r in rows]}
+    return {"items": [{"id": r.id, "summary": r.summary, "request_id": r.request_id,
+                       "sent_at": r.sent_at, "recipient_count": r.recipient_count, "read_count": r.read_count} for r in rows]}
 
 
 async def escalate(db, ctx, message_id, key):

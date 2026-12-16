@@ -8,13 +8,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 from app.models.office import OfficeRow
 
+MEMBER_COLUMNS = ["organization_memberships.organization_id", "organization_memberships.id"]
+
 
 class OfficeNotificationTemplate(OfficeRow, Base):
     __tablename__ = "office_notification_templates"
     __table_args__ = (
         ForeignKeyConstraint(
             ["organization_id", "author_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
         UniqueConstraint("organization_id", "name"),
@@ -37,12 +39,12 @@ class OfficeNotificationReceipt(Base):
         ),
         ForeignKeyConstraint(
             ["organization_id", "sender_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["organization_id", "recipient_id"],
-            ["organization_memberships.organization_id", "organization_memberships.id"],
+            MEMBER_COLUMNS,
             ondelete="CASCADE",
         ),
         UniqueConstraint("organization_id", "message_id", "sender_id", "recipient_id"),

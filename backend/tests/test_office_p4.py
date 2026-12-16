@@ -164,3 +164,19 @@ async def test_training_assessment_masked_in_history_as_well_as_fields(team):
                                              action="complete", comment="单独辅导内容", score=65))
     assert "单独辅导内容" not in str(await team.api(1, path))
     assert (await team.api(0, path))["fields"]["assessment"] == "单独辅导内容"
+
+
+async def test_talent_register_only_offers_unused_position_to_candidate(team):
+    pos = (await team.api(0, "/personnel/positions"))["items"][0]["id"]
+    vacancy = await start(team, [node()], form("vacancy", position_id=pos, slots=1))
+    await vote(team, vacancy, 1)
+    row = await start(team, [node("interview"), node("offer", [team.ids[2]])],
+                      form("candidate", vacancy_id=vacancy["id"], profile="测试履历"))
+    await vote(team, row, 1)
+    await vote(team, row, 2)
+    path = "/records/candidate"
+    assert (await team.api(0, path))["items"][0]["onboard_position_id"] == pos
+    assert "onboard_position_id" not in (await team.api(1, path))["items"][0]
+    await start(team, [node(), node("register", [team.ids[4]], action="register")],
+                form("onboard", position_id=pos, candidate_id=row["id"]))
+    assert "onboard_position_id" not in (await team.api(0, path))["items"][0]
