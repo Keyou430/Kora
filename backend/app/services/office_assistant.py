@@ -13,7 +13,7 @@ from app.models import OfficeCommand
 from app.schemas.office import BusinessInput, Input, LeaveInput, utc_time
 from app.schemas.office_flow import Submit
 from app.services import agent_tools as tools
-from app.services import office_center, office_requests
+from app.services import office_center, office_learning, office_requests
 from app.services.audit import record_audit
 from app.services.office_commands import begin
 from app.services.office_flow import chosen
@@ -36,6 +36,7 @@ class Instruction(Input):
 class Confirmation(Input):
     preview_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     confirmed: StrictBool
+    verified_cents: int | None = Field(None, strict=True, ge=1, le=2147483647)
 
     @field_validator("confirmed")
     @classmethod
@@ -121,15 +122,42 @@ async def proposal(db, ctx, form):
     route = await chosen(db, ctx.organization_id, form.kind, ctx.membership.id, amount)
     if route:
         return route["route_token"], [n["name"] for n in route["nodes"]], []
+    if form.kind == "training":
+        raise HTTPException(409, "请管理员先发布培训审批模板")
     levels = await approval_levels(db, ctx.organization_id)
     chain = await office_requests.resolve_chain(db, ctx, levels)
     return None, ["主管审批", "上级审批"][:levels], chain
+
+
+async def briefing(db, ctx):
+    # 连续查询复用同一组织上下文，不把正文、履历或成绩拼进联合摘要。
+    inbox = await list_inbox(db, ctx, InboxQuery(limit=5))
+    report = await office_center.report(db, ctx, office_center.ReportQuery(group="stage"))
+    catalog = await office_learning.catalog(db, ctx.organization_id)
+    plans = [p for p in catalog["plans"] if p["available"] > 0][:5]
+    await db.commit()
+    return {"intent": "briefing", "inbox": inbox.model_dump(), "stages": report["items"], "plans": plans}
+
+
+async def training_form(db, ctx, text):
+    parts = text.split(maxsplit=2)
+    if len(parts) != 3 or not re.fullmatch(r"[1-9]\d{0,9}", parts[1]):
+        raise HTTPException(422, "请填写培训计划编号和报名事由")
+    catalog = await office_learning.catalog(db, ctx.organization_id)
+    plan = next((p for p in catalog["plans"] if p["id"] == int(parts[1])), None)
+    if not plan or plan["available"] < 1:
+        raise HTTPException(409, "培训计划不可用或已满员")
+    return BusinessInput(kind="training", reason=parts[2], fields={
+        "title": plan["title"], "date": plan["date"], "plan_id": plan["id"],
+    })
 
 
 async def preview(db, ctx, data):
     await tools.require_tool(db, ctx, tools.OFFICE, None)
     await cleanup(db, ctx.organization_id, ctx.membership.id)
     text = await continuation(db, ctx, data)
+    if text == "我的办公简报":
+        return await briefing(db, ctx)
     if text in {"我的待办", "查看待办", "我有哪些待办", "待办摘要"}:
         inbox = await list_inbox(db, ctx, InboxQuery(limit=10))
         await db.commit()
@@ -145,7 +173,7 @@ async def preview(db, ctx, data):
     if field := missing_field(text):
         return await clarify(db, ctx, data, text, field)
     try:
-        form = parse_form(text)
+        form = await training_form(db, ctx, text) if text.startswith("报名培训 ") else parse_form(text)
     except ValidationError as exc:
         raise HTTPException(422, "请核对日期、事由或金额") from exc
     token, nodes, chain = await proposal(db, ctx, form)
@@ -175,6 +203,8 @@ async def confirm(db, ctx, data):
         raise HTTPException(409, "预览已过期，请重新核对")
     model = LeaveInput if saved["form"]["kind"] == "leave" else BusinessInput
     form = model.model_validate(saved["form"])
+    if form.kind == "expense" and data.verified_cents != form.fields["amount_cents"]:
+        raise HTTPException(422, "请重新输入并核对报销金额")
     token, _, chain = await proposal(db, ctx, form)
     if token != saved["route_token"] or chain != saved["chain"]:
         raise HTTPException(409, "审批路径已变更，请重新预览")

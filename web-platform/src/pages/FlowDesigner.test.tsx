@@ -25,13 +25,14 @@ function setup() {
 }
 
 describe("FlowDesigner", () => {
-  it("provides twenty schema-compatible business presets", async () => {
+  it("provides twenty-one schema-compatible business presets", async () => {
     const { request } = setup();
     const selector = await screen.findByLabelText("业务类型");
-    expect(within(selector).getAllByRole("option")).toHaveLength(20);
+    expect(within(selector).getAllByRole("option")).toHaveLength(21);
 
     const cases = [
       ["leave", ["approve"]],
+      ["data_export", ["approve"]],
       ["vacancy", ["approve"]],
       ["candidate", ["approve", "approve"]],
       ["training", ["approve", "checkin", "assess"]],

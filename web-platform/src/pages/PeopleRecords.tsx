@@ -105,8 +105,9 @@ export function PeopleRecords({ service, kind }: Props & Readonly<{ kind: "candi
           <a href={"/office?requestId=" + r.id}>{r.number} · {states[r.status]}</a></div>
         {r.profile && <p>{r.profile}</p>}
         {r.interview_at && <p>面试　{dateLabel(r.interview_at)}　{r.interview_location}</p>}
-        {r.date && <p>{r.date}　{r.instructor}　{r.checked_in_at ? "已签到" : "未签到"}</p>}
-        {r.score != null && <p>成绩 {r.score} 分　{r.assessment}</p>}
+        {kind === "candidate" && r.status === "approved" && <a className="hx-primary" href={"/office?new=onboard&candidate=" + r.id}>使用录用记录办理入职</a>}
+        {r.date && <p>{r.date}　{r.instructor}　{r.checked_in_at ? "已签到 " + dateLabel(r.checked_in_at) : "未签到"}</p>}
+        {kind === "training" && r.score != null && <p>考核成绩 {r.score} 分　评价：{r.assessment}</p>}
       </article>)}
       <Pager offset={offset} total={value.total} change={setOffset} />
     </> : <Feedback error={error} reload={reload} />}

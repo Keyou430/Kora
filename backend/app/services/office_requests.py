@@ -21,6 +21,8 @@ from app.services import office_recruit, office_learning
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
 from app.services.office_flow import chosen, eligible
+from app.services import office_branches
+from app.auth.office_fields import downloadable, mask_history, visible_fields
 from app.services import flow_actions as flow
 from app.models.office_flow import FlowRun, FlowTask
 from app.services.office_commands import begin, finish, notify
@@ -130,6 +132,7 @@ async def views(db, ctx, rows):
             grouped[step.request_id].append(step)
     details = await _details_by_request(db, org, LeaveDetail, leaves)
     business_details = await _details_by_request(db, org, BusinessDetail, business_ids)
+    grants = await downloadable(db, ctx, rows)
     offers = {r.id for r in rows if r.kind == "candidate" and r.status == "approved"
               and r.applicant_id == ctx.membership.id}
     if offers:
@@ -190,10 +193,16 @@ async def views(db, ctx, rows):
         if tasks and denied:
             tasks = [t for t in tasks if t.id not in denied]
         summary = flow.view(run, tasks, ctx.membership.id, names) if run else None
+        private = row.applicant_id == ctx.membership.id or bool(tasks and flow.current_task(tasks, ctx.membership.id))
+        mask_history(row.kind, summary, private)
         actions = allowed(ctx, row, steps, tasks)
+        if office_branches.can_return(run, actions):
+            actions.append("back")
         if (row.kind == "supervision" and row.applicant_id == ctx.membership.id
                 and run and run.status == "active" and run.nodes[run.cursor]["action"] == "handover"):
             actions.append("urge")
+        if row.kind == "data_export" and row.applicant_id == ctx.membership.id:
+            actions = ["download"] if row.id in grants else ["view"]
         if row.id in offers:
             actions.append("onboard")
         if not actions:
@@ -213,7 +222,10 @@ async def views(db, ctx, rows):
                     "end_date": detail.end_date if detail else None,
                     "leave_type": detail.leave_type if detail else None,
                     "reason": detail.reason if detail else (business.reason if business else ""),
-                    "fields": business.fields if business else {},
+                    "fields": visible_fields(
+                        row.kind, business.fields if business else {},
+                        private,
+                    ),
                     "steps": [
                         {
                             **{c.name: getattr(s, c.name) for c in s.__table__.columns},

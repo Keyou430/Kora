@@ -9,13 +9,13 @@ import re
 import time
 import sys
 from pathlib import Path
-from contextvars import ContextVar
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 from uuid import uuid4
+from types import SimpleNamespace
 
 BACKEND = Path(__file__).resolve().parents[1]
 KINDS = ("vacancy", "candidate", "training", "care", "purchase")
@@ -46,8 +46,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("连接与并发总数必须能被进程数整除")
     if args.count < 1 or args.count > 1000:
         parser.error("--count 必须在 1 到 1000 之间")
-    if not 1 <= args.concurrency <= 60:
-        parser.error("--concurrency 必须在 1 到 60 之间")
+    if not 1 <= args.concurrency <= 100:
+        parser.error("--concurrency 必须在 1 到 100 之间")
     return args
 
 
@@ -71,7 +71,7 @@ def summarize(latencies: list[float], successes: list[bool]) -> dict[str, int | 
 
 def interleave(batches: dict[str, list[int]]) -> list[tuple[str, int]]:
     """轮流取五类工作，避免每一类形成单独的并发波次。"""
-    return [(kind, index) for index in range(max(map(len, batches.values()), default=0))
+    return [(kind, batches[kind][index]) for index in range(max(map(len, batches.values()), default=0))
             for kind in KINDS if index < len(batches.get(kind, []))]
 
 
@@ -81,7 +81,7 @@ def _node(key: str = "manager", members=None, action: str = "approve", source=No
 
 
 @asynccontextmanager
-async def isolated_team(client, pool):
+async def isolated_team(client, pool, *, keep_schema=False):
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from app.database import Base, get_db
@@ -93,6 +93,7 @@ async def isolated_team(client, pool):
         raise ValueError("必须显式配置 OFFICE_TEST_POSTGRES_URL")
     validate_database_target(raw_url)
     schema = "office_ext_" + uuid4().hex
+    completed = False
     engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
                                  pool_size=pool, max_overflow=0, connect_args={"server_settings": {"search_path": schema + ",public"}})
     try:
@@ -101,12 +102,84 @@ async def isolated_team(client, pool):
             await conn.execute(text('CREATE SCHEMA "' + schema + '"'))
             await conn.run_sync(Base.metadata.create_all, checkfirst=False)
         team = await build_team(async_sessionmaker(engine, expire_on_commit=False), client)
+        yield team, engine, schema
+        completed = True
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        if not keep_schema or not completed:
+            async with engine.begin() as conn:
+                await conn.execute(text('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE'))
+        await engine.dispose()
+
+
+@asynccontextmanager
+async def shared_team(client, pool, config):
+    """连接主进程预置的同一 schema、组织及合成候选人。"""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.database import get_db
+    from app.main import app
+    from office_support import office_client
+
+    raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
+    validate_database_target(raw_url)
+    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+        pool_size=pool, max_overflow=0,
+        connect_args={"server_settings": {"search_path": config["schema"] + ",public"}})
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override():
+        async with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override
+    try:
+        # 沿用主进程已与成员顺序对应的 token，避免子进程重新查询时打乱合成候选人的 actor 索引。
+        headers = config["headers"]
+        team = SimpleNamespace(api=office_client(client, headers), headers=headers,
+            db=factory, org=config["org"], other=config["other"], ids=config["ids"],
+            users=config["users"], candidates=config["candidates"],
+            vacancy_id=config["vacancy_id"])
         yield team, engine
     finally:
         app.dependency_overrides.pop(get_db, None)
-        async with engine.begin() as conn:
-            await conn.execute(text('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE'))
         await engine.dispose()
+
+
+async def prepare_shared(args):
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+
+    schema = None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+            async with isolated_team(client, args.pool, keep_schema=True) as (team, _engine, schema):
+                total = args.count * args.processes
+                position, today = await _prepare(team, total)
+                vacancy = (await team.api(0, "/vacancies"))["items"][0]
+                vacancy_id = vacancy["id"]
+                if f"余 {total} 人" not in vacancy["label"]:
+                    raise RuntimeError("共享招聘需求名额与候选人样本数不一致")
+                config = {"schema": schema, "org": team.org,
+                    "other": team.other, "ids": team.ids, "users": team.users, "headers": team.headers,
+                    "candidates": team.candidates, "position": position, "today": today,
+                    "vacancy_id": vacancy_id}
+        return config
+    except BaseException:
+        if schema:
+            await drop_shared({"schema": schema})
+        raise
+
+
+@asynccontextmanager
+async def team_for_run(client, args):
+    if getattr(args, "shared_config", None):
+        async with shared_team(client, args.pool, args.shared_config) as (team, engine):
+            yield team, engine, args.shared_config["position"], args.shared_config["today"], args.worker_index * args.count
+    else:
+        async with isolated_team(client, args.pool) as (team, engine, _schema):
+            position, today = await _prepare(team, args.count)
+            team.vacancy_id = (await team.api(0, "/vacancies"))["items"][0]["id"]
+            yield team, engine, position, today, 0
 
 
 async def _publish(team, kind, nodes):
@@ -201,18 +274,26 @@ async def _scenario(team, kind, index, position, today):
 def collect_pool(engine, team):
     from sqlalchemy import event
 
-    started = ContextVar("request_start", default=None)
-    first = ContextVar("first_checkout", default=False)
-    samples = {"hold": [], "before": [], "request": []}
+    samples = {"hold": [], "queue": [], "request": []}
     peak = [0]
+
+    # 连接池获取耗时包含排队和首次物理建连，不含路由与业务 SQL 执行。
+    original_do_get = engine.pool._do_get
+
+    def measured_do_get():
+        began = time.perf_counter()
+        try:
+            return original_do_get()
+        finally:
+            samples["queue"].append(time.perf_counter() - began)
+
+    engine.pool._do_get = measured_do_get
 
     api = team.api
 
     async def measured_api(*args, **kwargs):
         # 连同请求编码、响应校验和出错请求一起计时，异常仍交给业务场景计数。
         began = time.perf_counter()
-        started.set(began)
-        first.set(True)
         try:
             return await api(*args, **kwargs)
         finally:
@@ -224,9 +305,6 @@ def collect_pool(engine, team):
     def checkout(_conn, record, _proxy):
         now = time.perf_counter()
         record.info["borrowed"] = now
-        if first.get():
-            samples["before"].append(now - started.get())
-            first.set(False)
         peak[0] = max(peak[0], engine.pool.checkedout())
 
     @event.listens_for(engine.sync_engine, "checkin")
@@ -242,22 +320,28 @@ async def run(args: argparse.Namespace) -> dict:
     from app.models.office_flow import FlowTask
     from sqlalchemy import func, select
 
-    batches = {kind: list(range(args.count)) for kind in KINDS}
+    batches = {}
     timings = defaultdict(list)
     successes = defaultdict(list)
     failures = defaultdict(int)
-    async with (
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client,
-        isolated_team(client, args.pool) as (team, engine),
-    ):
-        position, today = await _prepare(team, args.count)
-        # 每名候选人使用独立身份，共同争用一张预先批准的招聘需求。
-        team.vacancy_id = (await team.api(0, "/vacancies"))["items"][0]["id"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+      async with team_for_run(client, args) as (team, engine, position, today, offset):
+        batches = {kind: list(range(offset, offset + args.count)) for kind in KINDS}
         samples, peak = collect_pool(engine, team)
         semaphore = asyncio.Semaphore(args.concurrency)
         if args.processes > 1:
             start_barrier.wait()
         wall = time.perf_counter()
+        loop_lag = []
+        stop_observing = asyncio.Event()
+
+        async def observe_loop():
+            while not stop_observing.is_set():
+                target = time.perf_counter() + 0.05
+                try:
+                    await asyncio.wait_for(stop_observing.wait(), timeout=0.05)
+                except asyncio.TimeoutError:
+                    loop_lag.append(max(0.0, time.perf_counter() - target))
 
         async def one(kind, index):
             ok = False
@@ -270,22 +354,30 @@ async def run(args: argparse.Namespace) -> dict:
                 # 仅保留异常类型和出错调用位置，禁止输出请求正文、凭据和连接串。
                 import traceback
                 frames = traceback.extract_tb(exc.__traceback__)
-                step = next((f.lineno for f in frames if f.name == "_scenario"), 0)
+                step = next((f.lineno for f in reversed(frames)
+                             if f.name in {"_start", "_vote", "_action", "_scenario"}), 0)
                 failures[f"{kind}:{step}:{type(exc).__name__}"] += 1
             timings[kind].append(time.perf_counter() - started)
             successes[kind].append(ok)
 
+        observer = asyncio.create_task(observe_loop())
         await asyncio.gather(*(one(kind, index) for kind, index in interleave(batches)))
+        stop_observing.set()
+        await observer
+        samples["loop_lag"] = loop_lag
         seconds = time.perf_counter() - wall
         # 排除末尾对账查询，避免把验证阶段的连接占用混入性能样本。
         samples = {key: values.copy() for key, values in samples.items()}
-        async with team.db() as db:
-            from app.models.office_flow import FlowRun
-            completed = dict((await db.execute(select(FlowRun.kind, func.count())
-                              .where(FlowRun.status == "completed").group_by(FlowRun.kind))).all())
-            completed["vacancy"] -= 1
-            pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
-                FlowTask.state.in_(("pending", "claimed"))))
+        if getattr(args, "shared_config", None):
+            completed, pending = {}, 0
+        else:
+            async with team.db() as db:
+                from app.models.office_flow import FlowRun
+                completed = dict((await db.execute(select(FlowRun.kind, func.count())
+                                  .where(FlowRun.status == "completed").group_by(FlowRun.kind))).all())
+                completed["vacancy"] -= 1
+                pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
+                    FlowTask.state.in_(("pending", "claimed"))))
         return {
             "failures": dict(failures), "seconds": seconds, "connections_peak": peak[0],
             "completed_runs": completed, "samples": samples, "timings": dict(timings),
@@ -326,20 +418,73 @@ def worker(args):
     return asyncio.run(run(args))
 
 
+async def reconcile_shared(config):
+    from sqlalchemy import func, select
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from app.models.office_flow import FlowRun, FlowTask
+
+    raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
+    validate_database_target(raw_url)
+    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+        pool_size=1, max_overflow=0,
+        connect_args={"server_settings": {"search_path": config["schema"] + ",public"}})
+    try:
+        async with engine.connect() as db:
+            completed = dict((await db.execute(select(FlowRun.kind, func.count())
+                .where(FlowRun.status == "completed").group_by(FlowRun.kind))).all())
+            completed["vacancy"] -= 1
+            pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
+                FlowTask.state.in_(("pending", "claimed"))))
+            await db.commit()
+        return completed, int(pending or 0)
+    finally:
+        await engine.dispose()
+
+
+async def drop_shared(config):
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    raw_url = os.environ["OFFICE_TEST_POSTGRES_URL"]
+    validate_database_target(raw_url)
+    engine = create_async_engine(raw_url.replace("postgresql://", "postgresql+asyncpg://"),
+                                 pool_size=1, max_overflow=0)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text('DROP SCHEMA IF EXISTS "' + config["schema"] + '" CASCADE'))
+    finally:
+        await engine.dispose()
+
+
 def main() -> None:
     sys.path[:0] = [str(BACKEND), str(BACKEND / "tests")]
     args = parse_args()
     args.pool //= args.processes
     args.concurrency //= args.processes
+    config = None
     if args.processes == 1:
         fragments = [worker(args)]
     else:
-        ctx = multiprocessing.get_context("spawn")
-        # 每个进程独立 schema、连接池及用户，准备完成后同时计时。总连接预算不随进程数增加。
-        with ProcessPoolExecutor(max_workers=args.processes, mp_context=ctx, initializer=init_process,
-                                 initargs=(ctx.Barrier(args.processes, timeout=240),)) as pool:
-            fragments = list(pool.map(worker, [args] * args.processes))
+        config = asyncio.run(prepare_shared(args))
+        try:
+            ctx = multiprocessing.get_context("spawn")
+            # 五进程共享预置 schema、组织、招聘需求和候选人集，每个进程只操作自己的样本编号。
+            with ProcessPoolExecutor(max_workers=args.processes, mp_context=ctx, initializer=init_process,
+                                     initargs=(ctx.Barrier(args.processes, timeout=240),)) as pool:
+                jobs = []
+                for index in range(args.processes):
+                    job_args = argparse.Namespace(**vars(args))
+                    job_args.shared_config = config
+                    job_args.worker_index = index
+                    jobs.append(job_args)
+                fragments = list(pool.map(worker, jobs))
+            completed, pending = asyncio.run(reconcile_shared(config))
+        finally:
+            asyncio.run(drop_shared(config))
     result = combine(fragments, args.concurrency, args.pool)
+    if config:
+        result["completed_runs"] = completed
+        result["unsettled_active_tasks"] = pending
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     print(rendered)
     if result["unsettled_active_tasks"] or any(

@@ -4,7 +4,9 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
+
+from app.auth.office_fields import current_scope, visible_fields
 
 from app.models import OfficeRequest as Request, OrganizationMembership as Member, User
 from app.models.office_business import BusinessDetail as Detail
@@ -43,7 +45,9 @@ async def records(db, ctx, kind, term, offset):
     name = func.coalesce(User.display_name, User.username)
     fields = Detail.fields
     title = fields["target_position" if kind == "candidate" else "title"].as_string()
-    stmt = (select(Request.id, Request.number, name.label("name"), Request.status, title.label("title"), fields)
+    private = await current_scope(db, ctx)
+    stmt = (select(Request.id, Request.number, name.label("name"), Request.status, title.label("title"),
+                   fields, private.label("can_read_private"))
             .select_from(Request)
             .join(Detail, (Detail.request_id == Request.id) & (Detail.organization_id == org))
             .join(Member, (Member.id == Request.applicant_id) & (Member.organization_id == org))
@@ -53,13 +57,14 @@ async def records(db, ctx, kind, term, offset):
     if term.strip():
         columns = [name, title, Request.number]
         if kind == "candidate":
-            columns.append(fields["profile"].as_string())
+            columns.append(case((private, fields["profile"].as_string())))
         stmt = stmt.where(or_(*(col.icontains(term.strip(), autoescape=True) for col in columns)))
     total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
     items = []
     keys = (("profile", "interview_at", "interview_location") if kind == "candidate"
             else ("date", "instructor", "checked_in_at", "score", "assessment"))
     for r in await db.execute(stmt.order_by(Request.id.desc()).limit(30).offset(offset)):
-        items.append(dict(id=r.id, number=r.number, name=r.name, status=r.status, title=r.title,
-                          **{k: r.fields.get(k) for k in keys}))
+        allowed = visible_fields(kind, r.fields, r.can_read_private)
+        items.append({"id": r.id, "number": r.number, "name": r.name, "status": r.status, "title": r.title,
+                      **{k: allowed.get(k) for k in keys}})
     return {"items": items, "total": total}

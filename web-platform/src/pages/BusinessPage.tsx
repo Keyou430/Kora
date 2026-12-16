@@ -9,7 +9,7 @@ import { BusinessCenter } from "./BusinessCenter";
 import { CaseRegister } from "./CaseRegister";
 import { FinanceLedger } from "./FinanceLedger";
 
-type Props = { service: OfficeService; admin?: boolean };
+type Props = { service: OfficeService; admin?: boolean; canReassign?: boolean };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 
 export function TemplateList() {
@@ -88,7 +88,7 @@ export function BusinessForm({
   }
   if (kind === "onboard" && !original && query.has("candidate")) {
     fields.candidate_id = Number(query.get("candidate"));
-    fields.position_id = Number(query.get("position"));
+    if (query.has("position")) fields.position_id = Number(query.get("position"));
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -132,7 +132,7 @@ export function BusinessForm({
       </div>
       {kind === "vacancy" && field("slots", "招聘人数", "number")}
       {kind === "candidate" && field("profile", "应聘简介")}
-      {kind === "onboard" && fields.candidate_id && <p>关联录用记录 #{fields.candidate_id}，须使用原录用岗位。</p>}
+      {kind === "onboard" && fields.candidate_id && <p>关联录用记录 #{fields.candidate_id}，请选择原录用岗位；系统会核验岗位和本人身份。</p>}
       {(kind === "training" || kind === "care") && <>
         {field("title", kind === "training" ? "课程名称" : "活动名称")}
         {field("date", "活动日期", "date")}
@@ -223,7 +223,7 @@ const tabs = {
   finance: "报销明细", supervision: "督办跟踪", personnel: "人事变动",
 };
 type Tab = keyof typeof tabs;
-export function BusinessPage({ service, admin }: Props) {
+export function BusinessPage({ service, admin, canReassign }: Props) {
   const selected = new URLSearchParams(location.search).get("tab") ?? "";
   const tab: Tab = Object.hasOwn(tabs, selected) && (admin || selected !== "monitor") ? (selected as Tab) : "attendance";
   const register = tab === "center" || tab === "recruit" || tab === "training" || tab === "care" || tab === "purchase";
@@ -234,7 +234,7 @@ export function BusinessPage({ service, admin }: Props) {
   else if (tab === "finance") content = <FinanceLedger service={service} />;
   else if (tab === "supervision" || tab === "personnel")
     content = <CaseRegister service={service} group={tab} key={tab} />;
-  else content = <Records tab={tab} service={service} admin={admin} />;
+  else content = <Records tab={tab} service={service} admin={canReassign} />;
   return (
     <section className="hx-card">
       <div className="hx-title">

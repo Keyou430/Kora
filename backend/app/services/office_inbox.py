@@ -73,7 +73,7 @@ async def task_visibility(db, org, mid):
             spec = json.loads(raw)[position]
             if spec["source"] not in ("manager", "members"):
                 break
-            node = FlowNode.model_validate({k: v for k, v in spec.items() if k != "actors"})
+            node = FlowNode.model_validate({k: v for k, v in spec.items() if k not in ("actors", "branches")})
             # 不同模板可指定同一人，调岗时只撤回依赖主管关系的任务。
             if node.source == "manager":
                 relation = r.applicant_id.in_(reports)
@@ -253,6 +253,7 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
                             + "的"
                             + case(
                                 {
+                                    "data_export": "明细导出",
                                     "leave": "请假申请",
                                     "expense": "费用报销",
                                     "certificate": "人事证明",

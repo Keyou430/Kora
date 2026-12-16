@@ -210,6 +210,7 @@ async def recipient(db, job):
     if data["channel"] not in channels(org, member):
         return None
     flow_notice = data["key"].startswith(("flow/", "due/"))
+    template_notice = data["key"].startswith(("template/", "escalate/template/"))
     external_run = None
     if flow_notice:
         from app.services.flow_actions import OFFICE, ACTIVE, node_of
@@ -270,6 +271,7 @@ async def recipient(db, job):
                 else r.id == data["request"],
                 or_(
                     flow_notice,
+                    template_notice,
                     r.applicant_id == member,
                     (m.id.in_(reviewers(org).correlate(None)))
                     & select(s.id)
@@ -334,6 +336,56 @@ async def deliver_due(db, send=send_notice, limit=100):
                 count += 1
         await db.commit()
     return count
+
+
+async def retry_failed(db, ctx, job_ids):
+    """只重新排队本组织失败的任务；发送仍由现有后台投递器负责。"""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return {"retried": 0}
+    jobs = (
+        await db.scalars(
+            select(NotificationOutbox)
+            .where(
+                NotificationOutbox.organization_id == ctx.organization_id,
+                NotificationOutbox.event_type == EVENT,
+                NotificationOutbox.id.in_(ids),
+                NotificationOutbox.status == "failed",
+            )
+            .with_for_update()
+        )
+    ).all()
+    for job in jobs:
+        job.status = "pending"
+        job.attempts = 0
+        job.next_attempt_at = None
+        job.payload = {key: value for key, value in job.payload.items() if key != "last_outcome"}
+    await db.commit()
+    return {"retried": len(jobs)}
+
+
+async def failed_jobs(db, organization_id, limit=100):
+    rows = await db.scalars(
+        select(NotificationOutbox)
+        .where(
+            NotificationOutbox.organization_id == organization_id,
+            NotificationOutbox.event_type == EVENT,
+            NotificationOutbox.status == "failed",
+        )
+        .order_by(NotificationOutbox.id.desc())
+        .limit(limit)
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "channel": row.payload.get("channel", "unknown"),
+                "attempts": row.attempts,
+                "last_outcome": row.payload.get("last_outcome", "unknown"),
+            }
+            for row in rows
+        ]
+    }
 
 
 async def preview_due(db, limit=None):

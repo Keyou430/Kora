@@ -12,6 +12,7 @@ from app.models.office_flow import FlowRun, FlowTask
 from app.schemas.office import ReassignInput, Version, utc_time
 from app.services import flow_actions as flow, office_reassignment as reassignment
 from app.services.office_commands import begin
+from app.services.office_branches import branch
 from app.services.office_flow import eligible, eligible_for
 from app.services.office_requests import check_version, load
 
@@ -22,7 +23,7 @@ class Delegation(Version):
 
 
 async def escalate(db, run, task, day):
-    recipient = run.nodes[task.position].get("escalation_id")
+    recipient = branch(run.nodes[task.position], task.member_id).get("escalation_id")
     if recipient and await db.scalar(eligible(run.organization_id, "org:admin").where(Member.id == recipient)):
         db.add(OfficeMessage(organization_id=run.organization_id, recipient_id=recipient,
                              **flow.message_target(run), event_key=f"escalate/{task.id}/{day}",

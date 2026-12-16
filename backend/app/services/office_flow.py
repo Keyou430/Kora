@@ -17,6 +17,7 @@ from app.models.office_flow import FlowTemplate as T
 from app.schemas.office_flow import INDEPENDENT, FlowNode, PERSONNEL, TAIL
 from app.auth.data_scope import membership_permission
 from app.services.audit import record_audit
+from app.services import office_branches as branches
 
 
 OFFICE_APPLY = "office:apply"
@@ -174,6 +175,7 @@ async def candidates(db, org, node, applicant, kind, *, strict=True):
 def validate_shape(kind, nodes):
     if len({n.key for n in nodes}) != len(nodes):
         invalid("节点编号重复")
+    branches.validate(kind, nodes)
     path = [n.action for n in nodes if n.action != "cc"]
     tail = TAIL.get(kind, [])
     approvals = len(path) - len(tail)
@@ -195,7 +197,7 @@ def validate_shape(kind, nodes):
             n.unit_id or n.min_cents is not None or n.max_cents is not None
         ):
             invalid("禁止跳过必经办理节点")
-        if n.return_to and (
+        if n.return_to and n.action != "approve" and (
             n.action != "accept"
             or not any(x.key == n.return_to and x.action in ("repair", "handover") for x in nodes)
         ):
@@ -246,21 +248,12 @@ async def validate_definition(db, org, data):
             invalid(n.name + " 无合格人员或人数不足")
 
 
-def matches(node, unit, amount, quantity):
-    return not (
-        (node.unit_id and node.unit_id != unit)
-        or (node.min_cents is not None and amount < node.min_cents)
-        or (node.max_cents is not None and amount > node.max_cents)
-        or (node.min_quantity and quantity < node.min_quantity)
-    )
-
-
 async def resolve(db, org, kind, applicant, unit, amount, nodes, quantity=0):
     if not await db.scalar(eligible(org).where(M.id == applicant)):
         invalid("发起人无效")
     result = []
     for n in nodes:
-        if not matches(n, unit, amount, quantity):
+        if not branches.matches(n, unit, amount, quantity):
             continue
         ids = await candidates(db, org, n, applicant, kind)
         if len(ids) < (n.quorum or 1):
@@ -270,6 +263,7 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes, quantity=0):
             invalid("该节点有多名候选人时须设置任一人领取")
         groups = [[mid] for mid in ids] if n.mode == "sequence" else [ids]
         result.extend({**n.model_dump(), "actors": group} for group in groups)
+    result = branches.join(result)
     validate_deputies(applicant, result)
     validate_participants(kind, applicant, result)
     return result

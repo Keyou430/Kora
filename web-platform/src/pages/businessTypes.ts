@@ -23,6 +23,7 @@ export function isBusiness(kind: string): kind is BusinessKind {
   return kind !== "leave" && Object.hasOwn(templates, kind);
 }
 export function titleOf(kind: string) {
+  if (kind === "data_export") return "明细导出申请";
   return isBusiness(kind) ? templates[kind] : templates.leave;
 }
 // 金额从十进制字符串直接拆为元、分，避免二进制浮点四舍五入错误。
@@ -41,6 +42,7 @@ export const ticketStates: Record<string, string> = {
   rated: "已评价",
 };
 export const labels: Record<string, string> = {
+  scope: "导出范围", records: "单据数量",
   title: "事项名称", instructor: "培训讲师", interview_at: "面试时间", interview_location: "面试地点",
   slots: "招聘人数", profile: "应聘简介", vacancy_id: "招聘需求编号", candidate_id: "录用记录",
   checked_in_at: "签到时间", score: "考核成绩", assessment: "考核评价",
@@ -81,4 +83,16 @@ export function displayField(key: string, value: string | number) {
   if (key === "work_status") return ticketStates[value] ?? value;
   if (key === "action") return value === "in" ? "上班" : "下班";
   return value;
+}
+
+export const stages: Record<string, string> = {
+  draft: "草稿", processing: "审批中", executing: "办理中", completed: "已办结", rejected: "已驳回",
+};
+
+export function saveCsv(blob: Blob, filename: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

@@ -15,6 +15,7 @@ from app.models.office_flow import FlowRun, FlowTask
 from app.schemas.office_flow import EXTENDED, INDEPENDENT, FlowNode, PERSONNEL
 from app.services.office_flow import candidates, department_heads, eligible_for
 from app.services.office_delivery import enqueue
+from app.services.office_branches import branch
 
 OFFICE = (
     "leave", "certificate", "attendance", "general", "expense", "asset", "repair", "seal",
@@ -77,7 +78,7 @@ async def invalid_tasks(db, org, pairs):
     for task, run in pairs:
         spec = run.nodes[task.position]
         groups.setdefault(
-            (run.template_id, task.position, spec["key"]), []
+            (run.template_id, task.position, spec["key"], tuple(spec.get("members", ()))), []
         ).append((task, run))
     for group in groups.values():
         first, sample = group[0]
@@ -176,7 +177,7 @@ async def tasks(db, run):
 
 
 def node_of(run, position):
-    return FlowNode.model_validate({k: v for k, v in run.nodes[position].items() if k != "actors"})
+    return FlowNode.model_validate({k: v for k, v in run.nodes[position].items() if k not in ("actors", "branches")})
 
 
 def current_task(items, mid):
@@ -237,6 +238,7 @@ async def activate(db, run):
     while run.cursor < len(run.nodes):
         n = run.nodes[run.cursor]
         for member in n["actors"]:
+            spec = branch(n, member)
             t = FlowTask(
                 organization_id=run.organization_id,
                 run_id=run.id,
@@ -244,8 +246,8 @@ async def activate(db, run):
                 cycle=run.cycle,
                 action=n["action"],
                 member_id=member,
-                name=n["name"],
-                due_at=datetime.now(UTC) + timedelta(hours=n["hours"]),
+                name=spec["name"],
+                due_at=datetime.now(UTC) + timedelta(hours=spec["hours"]),
                 state="notified" if n["action"] == "cc" else "pending",
             )
             db.add(t)
@@ -320,7 +322,7 @@ async def apply(db, ctx, run, task_id, verb, comment=""):
         await db.flush()
         return "claimed"
     if n.action == "approve":
-        if verb not in ("approve", "reject"):
+        if verb not in ("approve", "reject") and not (verb == "back" and n.return_to and comment.strip()):
             raise HTTPException(422, "审批动作无效")
     else:
         if verb != "complete" and not (

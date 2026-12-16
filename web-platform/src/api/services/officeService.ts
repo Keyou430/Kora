@@ -1,4 +1,6 @@
 import type { FinanceLedgerResult } from "../../pages/financeTypes";
+import { createOfficeSupplyService } from "./officeSupplyService";
+import { createOfficeNotificationsService } from "./officeNotificationsService";
 import type { ApiClient } from "../client";
 import type { OrganizationMembershipListResponse } from "./authService";
 import { appendQuery } from "./serviceUtils";
@@ -17,7 +19,7 @@ export type PersonnelRecord = {
   score?: number | null; assessment?: string; checked_in_at?: string; instructor?: string;
 };
 export type StockBatch = {
-  request_id: number; order: string; item: string; unit: string; available: number;
+  request_id: number; order: string; item: string; unit: string; available: number; supplier?: string | null; supplier_id?: number | null;
   received: number; returned: number; threshold: number; low: boolean;
 };
 export type Movement = {
@@ -38,6 +40,7 @@ export type BusinessMetrics = Metric & {
   budget: { total_cents: number; spent_cents: number; reserved_cents: number } | null;
 };
 export type OfficeProposal =
+  | { intent: "briefing"; inbox: Inbox; stages: { key: string; count: number }[]; plans: Catalog["plans"] }
   | { intent: "clarify"; context_id: string; field: string; summary: string }
   | { intent: "apply"; form: { kind: string; reason: string; fields?: Fields; start_date?: string; end_date?: string; leave_type?: string }; preview_id: string; nodes: string[] }
   | ({ intent: "inbox" } & Inbox)
@@ -149,6 +152,8 @@ export function createOfficeService(client: ApiClient) {
     }
   }
   return {
+    supply: createOfficeSupplyService(client),
+    notifications: createOfficeNotificationsService(client),
     handover:(project:number,item:number,flow:Workflow,action:string,comment:string)=>write(`/api/projects/${project}/tasks/${item}/actions`,{action,comment,node_task_id:flow.node_task_id,version:flow.version}),
     organizations: () => client.request<OrganizationMembershipListResponse>("/auth/organizations"),
     readAll:()=>write("/messages/read-all",{}),
@@ -183,8 +188,12 @@ export function createOfficeService(client: ApiClient) {
     moveStock: (body: Fields) => write<StockBatch>("/stock", body),
     vacancies: () => get<Items<{id: number; label: string}>>("/vacancies"),
     propose: (text: string, context_id?: string) => write<OfficeProposal>("/assistant/preview", { text, context_id }),
-    confirmProposal: (preview_id: string) =>
-      write<OfficeRequest>("/assistant/confirm", { preview_id, confirmed: true }),
+    confirmProposal: (preview_id: string, verified_cents?: number) =>
+      write<OfficeRequest>("/assistant/confirm", { preview_id, confirmed: true, verified_cents }),
+    requestExport: (filters: CenterFilters, reason: string) =>
+      write<{ id: number }>("/exports", { filters, reason }),
+    downloadExport: (id: number) =>
+      client.request<Blob>("/office/exports/" + id + "/download", { method: "POST", responseType: "blob" }),
     financeLedger: (offset: number, limit: number) =>
       get<FinanceLedgerResult>(appendQuery("/business/finance-ledger", { offset, limit })),
     registerPage: (group: RegisterGroup, stage: string, offset: number) =>

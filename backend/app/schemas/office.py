@@ -141,13 +141,13 @@ class StepView(BaseModel):
 class DecisionInput(Version):
     node_task_id: int | None = None
     step_id: int
-    action: Literal["approve", "reject"]
+    action: Literal["approve", "reject", "back"]
     comment: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def reason_required(self):
-        if self.action == "reject" and not self.comment:
-            raise ValueError("驳回时请填写意见")
+        if self.action in ("reject", "back") and not self.comment:
+            raise ValueError("驳回或退回时请填写意见")
         return self
 
 

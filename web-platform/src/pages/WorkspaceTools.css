@@ -36,9 +36,6 @@
   align-items: flex-start;
 }
 @media (max-width: 600px) {
-  .workspace-tools {
-    padding-inline: 12px;
-  }
   .workspace-tools .hx-actions {
     justify-content: flex-start;
   }

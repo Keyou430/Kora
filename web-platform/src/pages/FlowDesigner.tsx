@@ -3,6 +3,7 @@ import type { AppRuntime } from "../app/appRuntime";
 import "./FlowDesigner.css";
 
 type Kind =
+  | "data_export"
   | "vacancy" | "candidate" | "training" | "care" | "purchase"
   | "leave"
   | "general"
@@ -47,6 +48,8 @@ type Node = {
   quorum: number | null;
   deputy_id?: number | null;
   escalation_id?: number | null;
+  match?: "all" | "any";
+  parallel_group?: string | null;
   min_quantity?: number | null;
   min_cents: number | null;
   max_cents: number | null;
@@ -77,6 +80,7 @@ type Props = {
 };
 const businessTypes: { kind: Kind; label: string }[] = [
   { kind: "leave", label: "请假" },
+  { kind: "data_export", label: "明细导出审批" },
   { kind: "vacancy", label: "招聘需求" },
   { kind: "candidate", label: "应聘申请" },
   { kind: "training", label: "培训报名" },
@@ -199,6 +203,22 @@ function preset(kind: Kind): Node[] {
     return [emptyNode(1), { ...emptyNode(2), name: "部门负责人批准", source: "director" }];
   return [emptyNode(1)];
 }
+function versionChanges(before: Node[], after: Node[]) {
+  const changes: string[] = [];
+  const previous = new Map(before.map((n, index) => [n.key, { n, index }]));
+  after.forEach((n, index) => {
+    const old = previous.get(n.key);
+    if (!old) changes.push("新增 " + n.name);
+    else if (old.index !== index || Object.keys({ ...old.n, ...n }).some((k) =>
+      JSON.stringify(old.n[k as keyof Node]) !== JSON.stringify(n[k as keyof Node]))) {
+      changes.push("调整 " + n.name);
+    }
+    previous.delete(n.key);
+  });
+  for (const { n } of previous.values()) changes.push("移除 " + n.name);
+  return changes.join("、") || "与当前编辑内容一致";
+}
+
 function errorText(error: unknown) {
   const status =
     error && typeof error === "object" ? Number((error as { status?: unknown }).status) : 0;
@@ -719,6 +739,30 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                       </label>
                     </>
                   )}
+                  {["approve", "cc"].includes(node.action) && ["expense", "purchase"].includes(kind) &&
+                    <label><span>条件组合</span>
+                      <select value={node.match ?? "all"} disabled={readOnly}
+                        onChange={(e) => updateNode(index, { match: e.target.value as Node["match"] })}>
+                        <option value="all">全部命中</option><option value="any">任一命中</option>
+                      </select>
+                    </label>}
+                  {node.action === "approve" && !["project", "report"].includes(kind) && <>
+                    {kind !== "candidate" && <label><span>并行组名</span>
+                      <input value={node.parallel_group ?? ""} maxLength={24} placeholder="相邻同名分支同时办理"
+                        disabled={readOnly} onChange={(e) => updateNode(index, { parallel_group: e.target.value || null })} />
+                      <small>使用指定成员会签，各分支人员须不同。全部通过后进入下一步。</small>
+                    </label>}
+                    {index > 0 && <label><span>审批退回节点</span>
+                      <select value={node.return_to ?? ""} disabled={readOnly}
+                        onChange={(e) => updateNode(index, { return_to: e.target.value || null })}>
+                        <option value="">不允许退回</option>
+                        {nodes.slice(0, index).filter((n, i) => n.action === "approve" && !n.unit_id &&
+                          n.min_cents == null && n.max_cents == null && !n.min_quantity &&
+                          (!n.parallel_group || nodes[i - 1]?.parallel_group !== n.parallel_group))
+                          .map((n) => <option key={n.key} value={n.key}>{n.name}</option>)}
+                      </select>
+                    </label>}
+                  </>}
                   {node.action === "accept" && (
                     <label>
                       验收退回节点
@@ -847,6 +891,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   </small>
                 )}
                 <p>{version.reason || "未填写原因"}</p>
+                <small>相对此版本 · {versionChanges(version.nodes, nodes)}</small>
                 <ol>
                   {version.nodes.map((n) => (
                     <li key={n.key}>

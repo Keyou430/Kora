@@ -18,6 +18,8 @@ async def execute(db, ctx, request_id, data, key):
     if not run or row.status != "approved" or row.kind not in {"repair", "asset", "supervision", "training", "care", "purchase", *PERSONNEL}:
         raise HTTPException(409, "当前单据没有可执行的节点")
     if cmd.result:
+        if row.kind == "training":
+            return (await req.views(db, ctx, [row]))[0]
         return cmd.result
     req.check_version(row, data.version)
     task = flow.current_task(await flow.tasks(db, run), ctx.membership.id)

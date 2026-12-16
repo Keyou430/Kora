@@ -119,3 +119,40 @@ it("limits delegation to the configured task and captures the reason", async () 
   fireEvent.click(screen.getByText("确认委托"));
   await waitFor(() => expect(delegate).toHaveBeenCalledWith(task, "出差"));
 });
+
+it("requires retyping the confirmed expense amount", async () => {
+  const propose = vi.fn().mockResolvedValue({ intent: "apply", nodes: ["审批"], preview_id: "safe",
+    form: { kind: "expense", reason: "出差", fields: { amount_cents: 1230 } } });
+  const confirmProposal = vi.fn().mockResolvedValue({ id: 3, number: "HX3" });
+  render(<OfficeAssistant service={{ propose, confirmProposal } as unknown as OfficeService} />);
+  fireEvent.click(screen.getByText("申请报销"));
+  fireEvent.click(screen.getByText("查询或预览"));
+  const button = await screen.findByText("确认提交申请");
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("再次输入金额（元）"), { target: { value: "12.30" } });
+  fireEvent.click(button);
+  await waitFor(() => expect(confirmProposal).toHaveBeenCalledWith("safe", 1230));
+});
+
+it("requests a detail export using the active filter and an explicit purpose", async () => {
+  history.replaceState(null, "", "/services?tab=center");
+  const requestExport = vi.fn().mockResolvedValue({ id: 88 });
+  const center = vi.fn().mockResolvedValue({ items: [], total: 0 });
+  render(<BusinessPage service={{ center, requestExport } as unknown as OfficeService} />);
+  fireEvent.click(screen.getByText("申请明细导出"));
+  fireEvent.change(screen.getByLabelText("导出用途"), { target: { value: "业务归档" } });
+  fireEvent.click(screen.getByText("提交导出审批"));
+  expect(await screen.findByText("查看导出申请")).toHaveAttribute("href", "/office?requestId=88");
+  expect(requestExport).toHaveBeenCalledWith(expect.objectContaining({ kind: "" }), "业务归档");
+});
+
+it("prepares the selected training plan without submitting from the briefing", async () => {
+  const propose = vi.fn().mockResolvedValue({ intent: "briefing", inbox: { total: 0, items: [] },
+    stages: [], plans: [{ id: 9, title: "通识课", date: "2027-01-01", available: 2 }] });
+  render(<OfficeAssistant service={{ propose } as unknown as OfficeService} />);
+  fireEvent.click(screen.getByText("我的办公简报"));
+  fireEvent.click(screen.getByText("查询或预览"));
+  fireEvent.click(await screen.findByRole("button", { name: "报名通识课" }));
+  expect(screen.getByRole("textbox")).toHaveValue("报名培训 9 参加业务学习");
+  expect(propose).toHaveBeenCalledTimes(1);
+});

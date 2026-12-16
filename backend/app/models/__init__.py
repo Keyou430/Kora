@@ -65,7 +65,12 @@ from app.models.office import ApprovalStep, LeaveDetail, OfficeCommand, OfficeMe
 from app.models.office_business import BusinessDetail, OfficeAsset, OfficeBudget, OfficeAttendance, AssetAssignment
 from app.models.office_offline import OfficeControlledAttachment, OfficeClockEvent
 
+from app.models.office_notifications import OfficeNotificationTemplate, OfficeNotificationReceipt
+from app.models.office_operations import OfficeSupplier, OfficeStockLocation, OfficeStockTransfer
+
 __all__ = [
+    "OfficeNotificationTemplate", "OfficeNotificationReceipt",
+    "OfficeSupplier", "OfficeStockLocation", "OfficeStockTransfer",
     "ApprovalStep", "LeaveDetail", "OfficeCommand", "OfficeMessage", "OfficeRequest",
     "BusinessDetail", "OfficeAsset", "OfficeBudget", "OfficeAttendance", "AssetAssignment",
     "OfficeControlledAttachment", "OfficeClockEvent",

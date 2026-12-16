@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext
 from app.schemas.office import DecisionInput, RequestView
+from app.services import office_branches
 from app.services import flow_actions as flow, office_recruit
 from app.services.office_commands import begin, notify
 from app.services.office_requests import allowed, check_version, complete, load
@@ -19,9 +20,15 @@ async def decide(
     row, steps = await load(db, ctx, request_id, lock=True)
     run = await flow.get_run(db, ctx.organization_id, row.kind, row.id, lock=True)
     actions = allowed(ctx, row, steps, await flow.tasks(db, run) if run else None)
+    if office_branches.can_return(run, actions):
+        actions.append("back")
     if not actions:
         raise HTTPException(404, "找不到申请")
     if cmd.result:
+        # 旧审批结果包含当时的字段快照，重放时按现在的办理关系重新裁剪。
+        if row.kind in ("candidate", "training"):
+            from app.services.office_requests import views
+            return RequestView.model_validate((await views(db, ctx, [row]))[0])
         return RequestView.model_validate(cmd.result)
     check_version(row, data.version)
     active = next((s for s in steps if s.status == "active"), None)
@@ -32,7 +39,9 @@ async def decide(
     now = datetime.now(UTC)
     if run:
         outcome = await flow.apply(db, ctx, run, data.node_task_id, data.action, data.comment)
-        if outcome == "pending":
+        if outcome == "returned":
+            await office_branches.reopen(db, run, steps, now)
+        if outcome in ("pending", "returned"):
             row.version += 1
             return RequestView.model_validate(await complete(db, ctx, row, cmd))
         active.status = outcome

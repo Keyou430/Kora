@@ -16,7 +16,7 @@ from app.schemas.office import (
 )
 from app.services.flow_actions import office_ids
 from app.services import office_requests as requests
-from app.services import office_learning, office_people, office_monitor
+from app.services import office_exports, office_learning, office_people, office_monitor
 from app.services import office_fulfillment, office_metrics, office_recruit, office_stock
 from app.services import office_assistant, office_center, office_decisions, office_messages
 from app.schemas.office_flow import Submit, TaskAction
@@ -176,6 +176,16 @@ async def personnel_positions(db: DB, ctx: Apply):
 })
 async def urge(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
     return await office_register.urge(db, ctx, request_id, data, key)
+
+
+@router.post("/exports")
+async def request_export(data: office_exports.ExportInput, db: DB, ctx: Apply, key: Key):
+    return await office_exports.request_access(db, ctx, data, key)
+
+
+@router.post("/exports/{request_id}/download")
+async def download_export(request_id: int, db: DB, ctx: Apply):
+    return await office_exports.download(db, ctx, request_id)
 
 
 @router.get("/center")

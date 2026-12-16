@@ -5,7 +5,7 @@ import type { OfficeRequest, OfficeService, Leave } from "../api/services/office
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
 import { BusinessForm, TemplateList } from "./BusinessPage";
-import { isBusiness, labels, displayField, titleOf } from "./businessTypes";
+import { isBusiness, labels, displayField, titleOf, saveCsv } from "./businessTypes";
 
 const InterviewSchedule = lazy(async () => ({ default: (await import("./PeopleRecords")).InterviewSchedule }));
 
@@ -120,6 +120,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
     error,
     reload,
   } = useOfficeQuery(useCallback(() => service.detail(requestId), [service, requestId]));
+  const [downloaded, setDownloaded] = useState(false);
   const [urgeNotice, setUrgeNotice] = useState("");
   const [comment, note] = useState(""),
     [again, resubmit] = useState(false);
@@ -149,11 +150,18 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
         {r.number}　{dateLabel(r.submitted_at ?? r.created_at)}
       </small>
       {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
-      {isBusiness(r.kind)? <div className="hx-fields">
+      {isBusiness(r.kind) || r.kind === "data_export" ? <div className="hx-fields">
         {Object.entries(r.fields??{}).filter(([key])=>labels[key]).map(([key,value])=><div key={key}><small>{labels[key]}</small><b>{displayField(key,value)}</b></div>)}
         {["repair","asset","finance","attendance","personnel","supervision","training","recruit","purchase","care"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
       </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
+      {r.allowed_actions.includes("download") && <div>
+        <button type="button" disabled={cmd.pending || downloaded} onClick={() => void cmd.run(async () => {
+          saveCsv(await service.downloadExport(r.id), "业务明细.csv");
+          setDownloaded(true);
+        })}>{downloaded ? "已下载" : "下载业务明细"}</button>
+        <small>　批准后 24 小时内限下载一次</small>
+      </div>}
       {interview && can && <Suspense fallback={null}><InterviewSchedule row={r} service={service} reload={reload} /></Suspense>}
       {r.allowed_actions.includes("onboard") && (
         <a className="hx-primary" href={`/office?new=onboard&candidate=${r.id}&position=${r.fields.position_id}`}>办理入职登记</a>
@@ -192,6 +200,11 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       )}
       {can && (
         <div className="hx-actions">
+          {r.allowed_actions.includes("back") && (
+            <button type="button" disabled={cmd.pending || !comment.trim()} onClick={() => decide("back")}>
+              退回模板指定节点
+            </button>
+          )}
           <button disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
             驳回
           </button>

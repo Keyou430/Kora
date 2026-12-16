@@ -77,6 +77,7 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   const service = services.office;
   const org = user.organization_id;
   const [revision, bump] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const cmd = useCommand();
   useEffect(() => {
     const changed = () => {
@@ -102,7 +103,8 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   const officeAllowed = user.member_type === "internal" && (user.permissions.includes("office:apply") || specialLinks.length > 0);
   // 会话只要求聊天授权，不为仅有聊天权限的成员加载办公搜索和待办。
   const allowed = officeAllowed || (route === "chat" && user.permissions.includes("chat:use"));
-  const admin = user.permissions.includes("office:reassign");
+  const canReassign = user.permissions.includes("office:reassign");
+  const admin = user.permissions.includes("org:admin");
   const draftKey="kora:draft:"+org+":"+user.membership_id;
   const navigation = officeAllowed
     ? ["portal","inbox","office","messages","services","projects","calendar","library","assistant","chat","insights","organization"]
@@ -146,14 +148,11 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
         <p>正在切换身份…</p>
       ) : (
         <>
-          <nav aria-label="办公应用">
+          <nav aria-label="办公应用" className={menuOpen ? "hx-menu-open" : undefined}>
+            <button type="button" className="hx-menu-toggle" aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? "收起应用" : "全部应用"}</button>
             {links.map(({id, label}) => (
-              <a href={"/" + id} key={id} ref={node=>{
-                // 手机横向导航进入详情后仍需显示当前栏目。
-                if (node && id===route && node.parentElement && node.parentElement.scrollWidth>node.parentElement.clientWidth) {
-                  node.parentElement.scrollLeft=node.offsetLeft-node.parentElement.offsetLeft-12;
-                }
-              }} aria-current={route === id ? "page" : undefined}>
+              <a href={"/" + id} key={id} aria-current={route === id ? "page" : undefined}>
                 <NavIcon id={id}/>{id==="portal"?"工作台":id==="organization"?"组织管理":label}
                 {id === "inbox" || id === "messages" ? (
                   <Counter key={revision} service={service} source={id} />
@@ -170,7 +169,7 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           {route === "assistant" && user.permissions.includes("office:apply") && (
             <OfficeAssistant key={org} service={service} />
           )}
-          {route==="services"&&<BusinessPage service={service} admin={admin}/>}
+          {route==="services"&&<BusinessPage service={service} admin={admin} canReassign={canReassign}/>}
           {route==="insights"&&<InsightsPage service={service}/>}
           {(route==="projects"||route==="calendar"||route==="library"||route==="assistant")&&<WorkspaceTools key={route} runtime={runtime} user={user} section={route}/>}
           {route === "portal" && (
@@ -193,16 +192,16 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           {route === "inbox" && (reviewId === undefined
             ? <InboxPage service={service} />
             : <ReportReviewPage key={reviewId} service={services.pipeline} reviewId={reviewId} />)}
-          {route === "messages" && <MessagesPage service={service} />}
+          {route === "messages" && <MessagesPage service={service} notifications={service.notifications} admin={admin} />}
           {route === "organization" && (
             <OrganizationPage
               runtime={runtime}
-              canManage={user.permissions.includes("org:admin")}
+              canManage={admin}
               platformAdmin={role === "admin"}
               service={services.organization}
               cache={auth.cache}
               organizationId={org}
-              office={admin ? service : undefined}
+              office={canReassign ? service : undefined}
             />
           )}
           {route === "systems" && <SystemsAccessPage key={draftKey + route} service={services.systemsAccess} organizationId={org} role={role} permissions={user.permissions} section="systems"/>}

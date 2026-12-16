@@ -5,6 +5,7 @@ from pydantic import Field, PositiveInt, model_validator
 from app.schemas.office import Input, Version
 
 Kind = Literal[
+    "data_export",
     "leave",
     "general",
     "expense",
@@ -24,7 +25,7 @@ Kind = Literal[
 ]
 # 各业务拥有自己的动作，执行环节不得排在审批前。
 PERSONNEL = frozenset({"onboard", "regularize", "transfer", "offboard"})
-EXTENDED = ("vacancy", "candidate", "training", "care", "purchase")
+EXTENDED = ("data_export", "vacancy", "candidate", "training", "care", "purchase")
 INDEPENDENT = ("approve", "register", "assess", "quote", "order", "receive")
 TAIL = {
     "training": ["checkin", "assess"],
@@ -67,6 +68,8 @@ class FlowNode(Input):
     min_cents: int | None = Field(default=None, ge=0, le=2147483647)
     max_cents: int | None = Field(default=None, ge=0, le=2147483647)
     unit_id: PositiveInt | None = None
+    match: Literal["all", "any"] = "all"
+    parallel_group: str | None = Field(None, pattern=r"^[a-zA-Z0-9_一-龥-]{1,24}$")
     min_quantity: int | None = Field(None, strict=True, ge=1, le=1000000)
     deputy_id: PositiveInt | None = None
     escalation_id: PositiveInt | None = None
