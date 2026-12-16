@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_office_extended.py"
 SPEC = importlib.util.spec_from_file_location("benchmark_office_extended", SCRIPT)
+assert SPEC is not None
+assert SPEC.loader is not None
 bench = importlib.util.module_from_spec(SPEC)
-assert SPEC and SPEC.loader
 SPEC.loader.exec_module(bench)
 
 
@@ -65,3 +68,24 @@ def test_processes_merge_raw_samples_and_check_accounting():
     assert result["p95_ms"]["request"] == 400
     assert result["completed_runs"]["candidate"] == 2
     assert result["connections_peak"] == 6
+
+
+@pytest.mark.parametrize("option", ["--pool", "--concurrency"])
+def test_processes_require_even_resource_shares(monkeypatch, option):
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "--processes", "5", option, "7"])
+    with pytest.raises(SystemExit) as error:
+        bench.parse_args()
+    assert error.value.code == 2
+
+
+@pytest.mark.skipif(not os.getenv("OFFICE_TEST_POSTGRES_URL"), reason="需要独立 PostgreSQL 测试库")
+def test_five_business_types_finish_and_release_all_tasks(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "--count", "1", "--concurrency", "5", "--pool", "2"])
+    bench.main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["completed_runs"] == {kind: 1 for kind in (*bench.KINDS, "onboard")}
+    assert result["failures"] == {}
+    assert result["unsettled_active_tasks"] == 0
+    assert result["connections_peak"] <= 2
+    assert result["requests"] > 0
+    assert result["p95_ms"]["hold"] > 0

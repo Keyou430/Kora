@@ -34,9 +34,9 @@ def receipts(org):
 def batch(request_id, fields, event):
     available = event.balance if event else fields["quantity"]
     threshold = event.threshold if event else 0
-    return dict(request_id=request_id, order=fields["order_number"], item=fields["item"],
-                unit=fields["unit"], received=fields["quantity"], available=available,
-                threshold=threshold, low=available <= threshold, returned=event.returned if event else 0)
+    return {"request_id": request_id, "order": fields["order_number"], "item": fields["item"],
+            "unit": fields["unit"], "received": fields["quantity"], "available": available,
+            "threshold": threshold, "low": available <= threshold, "returned": event.returned if event else 0}
 
 
 async def batches(db, org):
@@ -62,10 +62,10 @@ def movements(org, request_id):
 async def history(db, org, request_id):
     fields = await receipt(db, org, request_id)
     events = await db.scalars(movements(org, request_id))
-    rows = [dict(id=e.id, action=e.action, reason=e.reason, actor_id=e.actor_id, delta=e.delta,
-                 balance=e.balance, threshold=e.threshold, at=e.created_at) for e in events]
-    rows.append(dict(id=0, action="receive", reason=fields["receipt"], delta=fields["quantity"],
-                     balance=fields["quantity"], at=fields["received_at"]))
+    rows = [{"id": e.id, "action": e.action, "reason": e.reason, "actor_id": e.actor_id, "delta": e.delta,
+             "balance": e.balance, "threshold": e.threshold, "at": e.created_at} for e in events]
+    rows.append({"id": 0, "action": "receive", "reason": fields["receipt"], "delta": fields["quantity"],
+                 "balance": fields["quantity"], "at": fields["received_at"]})
     return {"items": rows}
 
 
@@ -88,7 +88,7 @@ def apply_change(current, data):
             returned += data.quantity
     if balance < 0 or returned > current["received"]:
         raise HTTPException(409, "库存不足或退货数量超过原始入库数量")
-    return dict(delta=balance - before, balance=balance, threshold=threshold, returned=returned)
+    return {"delta": balance - before, "balance": balance, "threshold": threshold, "returned": returned}
 
 
 async def record(db, ctx, data, key):

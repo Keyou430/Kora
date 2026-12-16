@@ -46,12 +46,14 @@ async def page(db, ctx, late, offset):
     items = []
     for task, run, number, version, name in await db.execute(query.order_by(t.due_at, t.id).offset(offset).limit(30)):
         node = run.nodes[task.position]
-        items.append(dict(id=task.id, number=number, kind=run.kind, request_id=run.resource_id,
-                          name=task.name, assignee=name, version=version, due_at=task.due_at,
-                          late=bool(task.due_at and utc_time(task.due_at) <= now),
-                          deputy_id=node.get("deputy_id"),
-                          can_delegate=bool(number and node.get("deputy_id")
-                                            and has_permission(ctx.membership, "office:reassign"))))
+        items.append({
+            "id": task.id, "number": number, "kind": run.kind, "request_id": run.resource_id,
+            "name": task.name, "assignee": name, "version": version, "due_at": task.due_at,
+            "late": bool(task.due_at and utc_time(task.due_at) <= now),
+            "deputy_id": node.get("deputy_id"),
+            "can_delegate": bool(number and node.get("deputy_id")
+                                 and has_permission(ctx.membership, "office:reassign")),
+        })
     return {"items": items, "total": total}
 
 

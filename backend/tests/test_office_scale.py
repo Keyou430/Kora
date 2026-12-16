@@ -302,3 +302,34 @@ async def test_stock_race_cannot_overdraw(scale_team):
     attempts = await asyncio.gather(*(team.api(4, "/stock", body, expect=None) for _ in range(2)))
     assert sorted(res.status_code for res in attempts) == [200, 409]
     assert (await team.api(4, "/stock"))["items"][0]["available"] == 2
+
+
+async def test_training_last_seat_and_rejection_release(scale_team):
+    from app.services.office_learning import today
+    from test_office_p2 import form, self_node
+
+    team = scale_team
+    title = "协同实训"
+    day = today()
+    course = await team.api(4, "/courses", {"title": title, "description": "培训名额核验"})
+    plan = await team.api(4, "/training-plans", {
+        "course_id": course["id"], "date": day, "capacity": 1, "instructor": "培训中心",
+    })
+    await publish(team, [node("review", [team.ids[1]]), self_node("checkin"),
+                         node("assess", [team.ids[2]], action="assess")], "training")
+    payload = form("training", title=title, date=day, plan_id=plan["id"])
+    submissions = []
+    for actor in (0, 3):
+        row = await team.api(actor, "/requests", payload, expect=201)
+        path = f"/requests/{row['id']}"
+        route = await team.api(actor, path + "/route")
+        submissions.append((actor, path + "/submit", {"version": 1, "route_token": route["route_token"]}))
+
+    attempts = await asyncio.gather(*(team.api(*args, expect=None) for args in submissions))
+    assert sorted(r.status_code for r in attempts) == [200, 409]
+    assert (await team.api(0, "/courses"))["plans"][0]["available"] == 0
+    winner = next(i for i, r in enumerate(attempts) if r.status_code == 200)
+    await vote(team, attempts[winner].json(), 1, "reject")
+    assert (await team.api(0, "/courses"))["plans"][0]["available"] == 1
+    assert (await team.api(*submissions[1 - winner]))["status"] == "processing"
+    assert (await team.api(0, "/courses"))["plans"][0]["available"] == 0

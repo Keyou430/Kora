@@ -37,7 +37,7 @@ def validate_database_target(database_url: str) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--count", type=int, default=12, help="每类业务样本数")
+    parser.add_argument("--count", type=int, default=12, help="每个进程中每类业务的样本数")
     parser.add_argument("--concurrency", type=int, default=60, help="并发上限，默认 60")
     parser.add_argument("--pool", type=int, choices=range(1, 16), default=15, help="本机测试连接上限")
     parser.add_argument("--processes", type=int, choices=(1, 5), default=1, help="同步压测的独立进程数")
@@ -198,7 +198,7 @@ async def _scenario(team, kind, index, position, today):
     return True
 
 
-def collect_pool(engine, client):
+def collect_pool(engine, team):
     from sqlalchemy import event
 
     started = ContextVar("request_start", default=None)
@@ -206,15 +206,19 @@ def collect_pool(engine, client):
     samples = {"hold": [], "before": [], "request": []}
     peak = [0]
 
-    async def start_request(_request):
-        started.set(time.perf_counter())
+    api = team.api
+
+    async def measured_api(*args, **kwargs):
+        # 连同请求编码、响应校验和出错请求一起计时，异常仍交给业务场景计数。
+        began = time.perf_counter()
+        started.set(began)
         first.set(True)
+        try:
+            return await api(*args, **kwargs)
+        finally:
+            samples["request"].append(time.perf_counter() - began)
 
-    async def end_request(_response):
-        samples["request"].append(time.perf_counter() - started.get())
-
-    client.event_hooks["request"].append(start_request)
-    client.event_hooks["response"].append(end_request)
+    team.api = measured_api
 
     @event.listens_for(engine.sync_engine, "checkout")
     def checkout(_conn, record, _proxy):
@@ -242,45 +246,51 @@ async def run(args: argparse.Namespace) -> dict:
     timings = defaultdict(list)
     successes = defaultdict(list)
     failures = defaultdict(int)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
-        async with isolated_team(client, args.pool) as (team, engine):
-            position, today = await _prepare(team, args.count)
-            # 每名候选人使用独立身份，共同争用一张预先批准的招聘需求。
-            team.vacancy_id = (await team.api(0, "/vacancies"))["items"][0]["id"]
-            samples, peak = collect_pool(engine, client)
-            semaphore = asyncio.Semaphore(args.concurrency)
-            if args.processes > 1:
-                start_barrier.wait()
-            wall = time.perf_counter()
-            async def one(kind, index):
-                ok = False
-                try:
-                    async with semaphore:
-                        started = time.perf_counter()
-                        await _scenario(team, kind, index, position, today)
-                    ok = True
-                except Exception as exc:
-                    # 仅保留异常类型和出错调用位置，禁止输出请求正文、凭据和连接串。
-                    import traceback
-                    frames = traceback.extract_tb(exc.__traceback__)
-                    step = next((f.lineno for f in frames if f.name == "_scenario"), 0)
-                    failures[f"{kind}:{step}:{type(exc).__name__}"] += 1
-                timings[kind].append(time.perf_counter() - started)
-                successes[kind].append(ok)
-            await asyncio.gather(*(one(kind, index) for kind, index in interleave(batches)))
-            seconds = time.perf_counter() - wall
-            # 排除末尾对账查询，避免把验证阶段的连接占用混入性能样本。
-            samples = {key: values.copy() for key, values in samples.items()}
-            async with team.db() as db:
-                from app.models.office_flow import FlowRun
-                completed = dict((await db.execute(select(FlowRun.kind, func.count())
-                                  .where(FlowRun.status == "completed").group_by(FlowRun.kind))).all())
-                completed["vacancy"] -= 1
-                pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
-                    FlowTask.state.in_(("pending", "claimed"))))
-            return dict(failures=dict(failures), seconds=seconds, connections_peak=peak[0],
-                        completed_runs=completed, samples=samples, timings=dict(timings),
-                        successes=dict(successes), unsettled_active_tasks=int(pending or 0))
+    async with (
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client,
+        isolated_team(client, args.pool) as (team, engine),
+    ):
+        position, today = await _prepare(team, args.count)
+        # 每名候选人使用独立身份，共同争用一张预先批准的招聘需求。
+        team.vacancy_id = (await team.api(0, "/vacancies"))["items"][0]["id"]
+        samples, peak = collect_pool(engine, team)
+        semaphore = asyncio.Semaphore(args.concurrency)
+        if args.processes > 1:
+            start_barrier.wait()
+        wall = time.perf_counter()
+
+        async def one(kind, index):
+            ok = False
+            try:
+                async with semaphore:
+                    started = time.perf_counter()
+                    await _scenario(team, kind, index, position, today)
+                ok = True
+            except Exception as exc:
+                # 仅保留异常类型和出错调用位置，禁止输出请求正文、凭据和连接串。
+                import traceback
+                frames = traceback.extract_tb(exc.__traceback__)
+                step = next((f.lineno for f in frames if f.name == "_scenario"), 0)
+                failures[f"{kind}:{step}:{type(exc).__name__}"] += 1
+            timings[kind].append(time.perf_counter() - started)
+            successes[kind].append(ok)
+
+        await asyncio.gather(*(one(kind, index) for kind, index in interleave(batches)))
+        seconds = time.perf_counter() - wall
+        # 排除末尾对账查询，避免把验证阶段的连接占用混入性能样本。
+        samples = {key: values.copy() for key, values in samples.items()}
+        async with team.db() as db:
+            from app.models.office_flow import FlowRun
+            completed = dict((await db.execute(select(FlowRun.kind, func.count())
+                              .where(FlowRun.status == "completed").group_by(FlowRun.kind))).all())
+            completed["vacancy"] -= 1
+            pending = await db.scalar(select(func.count()).select_from(FlowTask).where(
+                FlowTask.state.in_(("pending", "claimed"))))
+        return {
+            "failures": dict(failures), "seconds": seconds, "connections_peak": peak[0],
+            "completed_runs": completed, "samples": samples, "timings": dict(timings),
+            "successes": dict(successes), "unsettled_active_tasks": int(pending or 0),
+        }
 
 
 def combine(fragments, concurrency, pool):

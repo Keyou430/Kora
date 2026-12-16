@@ -268,11 +268,8 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes, quantity=0):
         # 询价、验收、考核等只存一份结果，必须在顺序模式拆成多个节点前检查人数。
         if n.action in ("quote", "order", "receive", "assess") and len(ids) > 1 and n.mode != "any":
             invalid("该节点有多名候选人时须设置任一人领取")
-        if n.mode == "sequence":
-            for mid in ids:
-                result.append(dict(**n.model_dump(), actors=[mid]))
-        else:
-            result.append(dict(**n.model_dump(), actors=ids))
+        groups = [[mid] for mid in ids] if n.mode == "sequence" else [ids]
+        result.extend({**n.model_dump(), "actors": group} for group in groups)
     validate_deputies(applicant, result)
     validate_participants(kind, applicant, result)
     return result

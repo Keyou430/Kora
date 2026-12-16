@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { errorStatus } from "./pageUtils";
 
+export function formText(data: FormData, key: string) {
+  const value = data.get(key);
+  return typeof value === "string" ? value : "";
+}
+
 export function officeError(e: unknown) {
   if (isConfigurationError(e)) return e instanceof Error ? e.message : "请联系管理员配置审批人";
   switch (errorStatus(e)) {

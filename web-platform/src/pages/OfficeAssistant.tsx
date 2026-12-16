@@ -8,7 +8,7 @@ const examples = ["申请报销", "申请年假", "我的待办", "查询进度 
 const leaveLabels: Record<string, string> = { annual: "年假", sick: "病假", personal: "事假", compensatory: "调休" };
 
 function Preview({ result }: Readonly<{ result: OfficeProposal }>) {
-  if (result.intent === "clarify") return <p role="status">已填写　{result.summary}。请补充{result.field}。</p>;
+  if (result.intent === "clarify") return <output>已填写　{result.summary}。请补充{result.field}。</output>;
   if (result.intent === "progress") return <CenterRows rows={result.items} />;
   if (result.intent === "inbox") return <>
     <h3>待办共 {result.total} 项</h3>

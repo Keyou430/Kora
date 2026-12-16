@@ -25,16 +25,16 @@ function Delegate({ task, service, reload }: Readonly<{
 }
 
 export function FlowMonitor({ service }: Readonly<{ service: OfficeService }>) {
-  const [late, filter] = useState(false);
-  const [offset, page] = useState(0);
+  const [late, setLate] = useState(false);
+  const [offset, setOffset] = useState(0);
   const { value, error, reload } = useOfficeQuery(useCallback(() => service.monitor(late, offset), [service, late, offset]));
   const external: Record<string, string> = { project: "项目交接", report: "报告复核" };
   return <section className="hx-stack">
     <div className="hx-title">
       <h3>活动节点 · {value?.total ?? "—"}</h3>
       <label><input type="checkbox" checked={late} onChange={(e) => {
-        filter(e.target.checked);
-        page(0);
+        setLate(e.target.checked);
+        setOffset(0);
       }} />只看超时</label>
       <button onClick={reload}>刷新流程</button>
     </div>
@@ -49,7 +49,7 @@ export function FlowMonitor({ service }: Readonly<{ service: OfficeService }>) {
         <p>办理人　{t.assignee}　截止　{dateLabel(t.due_at)}</p>
         {t.can_delegate && <Delegate service={service} task={t} reload={reload} />}
       </article>)}
-      <Pager offset={offset} total={value.total} change={page} />
+      <Pager offset={offset} total={value.total} change={setOffset} />
     </> : <Feedback error={error} reload={reload} />}
   </section>;
 }

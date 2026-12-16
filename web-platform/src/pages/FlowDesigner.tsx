@@ -646,7 +646,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                     />
                   </label>
                   {node.action === "approve" && !["project", "report"].includes(kind) && (
-                    <label>固定代理人（单人审批）
+                    <label><span>固定代理人（单人审批）</span>
                       <select value={node.deputy_id ?? ""} disabled={readOnly}
                         onChange={(e) => updateNode(index, { deputy_id: Number(e.target.value) || null })}>
                         <option value="">不允许委托</option>
@@ -654,14 +654,14 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                       </select>
                     </label>
                   )}
-                  {node.action !== "cc" && <label>超时升级至管理员
+                  {node.action !== "cc" && <label><span>超时升级至管理员</span>
                     <select value={node.escalation_id ?? ""} disabled={readOnly}
                       onChange={(e) => updateNode(index, { escalation_id: Number(e.target.value) || null })}>
                       <option value="">仅提醒经办人</option>
                       {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </label>}
-                  {kind === "purchase" && node.action === "approve" && <label>采购数量达到
+                  {kind === "purchase" && node.action === "approve" && <label><span>采购数量达到</span>
                     <input type="number" min={1} max={1000000} value={node.min_quantity ?? ""} disabled={readOnly}
                       onChange={(e) => updateNode(index, { min_quantity: Number(e.target.value) || null })} />
                   </label>}
@@ -786,7 +786,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   ))}
                 </select>
               </label>
-              {kind === "purchase" && <label>试算采购数量
+              {kind === "purchase" && <label><span>试算采购数量</span>
                 <input type="number" min={0} max={1000000} value={quantity}
                   onChange={(e) => { setPreview([]); setQuantity(Number(e.target.value)); }} />
               </label>}

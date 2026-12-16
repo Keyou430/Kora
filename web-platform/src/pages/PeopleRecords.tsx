@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from "react";
 import type { Catalog, OfficeRequest, OfficeService } from "../api/services/officeService";
-import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
+import { dateLabel, formText, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
 
 type Props = Readonly<{ service: OfficeService }>;
@@ -11,7 +11,7 @@ export function InterviewSchedule({ service, row, reload }: Props & Readonly<{ r
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void cmd.run(async () => {
-      await service.interview(row, new Date(String(data.get("at"))).toISOString(), String(data.get("location")));
+      await service.interview(row, new Date(formText(data, "at")).toISOString(), formText(data, "location"));
       reload();
     });
   }
@@ -20,7 +20,7 @@ export function InterviewSchedule({ service, row, reload }: Props & Readonly<{ r
     <form className="hx-form" onSubmit={submit}>
       <label>面试时间（本地）<input type="datetime-local" name="at" required /></label>
       <label>面试地点<input name="location" maxLength={120} required /></label>
-      <button disabled={cmd.pending}>保存并通知应聘人</button>
+      <button type="submit" disabled={cmd.pending}>保存并通知应聘人</button>
       {cmd.error && <p role="alert">{cmd.error}</p>}
     </form>
   </details>;
@@ -31,7 +31,7 @@ function CourseAdmin({ service, catalog, reload }: Props & Readonly<{ catalog: C
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const text = (key: string) => String(data.get(key));
+    const text = (key: string) => formText(data, key);
     void cmd.run(async () => {
       if (data.has("course_id")) {
         await service.addPlan({ course_id: Number(text("course_id")), capacity: Number(text("capacity")),
@@ -48,7 +48,7 @@ function CourseAdmin({ service, catalog, reload }: Props & Readonly<{ catalog: C
       <form className="hx-form" onSubmit={save}>
         <label>课程名称<input name="title" required maxLength={120} /></label>
         <label>课程简介<textarea name="description" required maxLength={500} /></label>
-        <button disabled={cmd.pending}>新增课程</button>
+        <button type="submit" disabled={cmd.pending}>新增课程</button>
       </form>
       {catalog.items.length > 0 && <form className="hx-form" onSubmit={save}>
         <label>选择课程<select name="course_id">{catalog.items.map((c) =>
@@ -56,7 +56,7 @@ function CourseAdmin({ service, catalog, reload }: Props & Readonly<{ catalog: C
         <label>培训讲师<input name="instructor" required maxLength={80} /></label>
         <label>开班日期<input type="date" name="date" required /></label>
         <label>人数上限<input type="number" min={1} max={10000} name="capacity" required /></label>
-        <button disabled={cmd.pending}>发布计划</button>
+        <button type="submit" disabled={cmd.pending}>发布计划</button>
       </form>}
     </div>
     {cmd.error && <p role="alert">{cmd.error}</p>}
@@ -83,20 +83,20 @@ export function Learning({ service, admin }: Props & Readonly<{ admin?: boolean 
 }
 
 export function PeopleRecords({ service, kind }: Props & Readonly<{ kind: "candidate" | "training" }>) {
-  const [q, setQuery] = useState("");
-  const [offset, page] = useState(0);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
   const { value, error, reload } = useOfficeQuery(
-    useCallback(() => service.records(kind, q, offset), [service, kind, q, offset]),
+    useCallback(() => service.records(kind, query, offset), [service, kind, query, offset]),
   );
   return <section className="hx-stack">
     <h3>{kind === "candidate" ? "人才库" : "培训档案"}</h3>
     <form className="hx-actions" onSubmit={(e) => {
       e.preventDefault();
-      page(0);
-      setQuery(String(new FormData(e.currentTarget).get("q")).trim());
+      setOffset(0);
+      setQuery(formText(new FormData(e.currentTarget), "q").trim());
     }}>
       <input name="q" aria-label="搜索档案" placeholder="姓名、业务编号、岗位或课程" maxLength={80} />
-      <button>搜索档案</button>
+      <button type="submit">搜索档案</button>
     </form>
     {value ? <>
       {!value.total && <p>当前范围没有匹配档案。</p>}
@@ -108,7 +108,7 @@ export function PeopleRecords({ service, kind }: Props & Readonly<{ kind: "candi
         {r.date && <p>{r.date}　{r.instructor}　{r.checked_in_at ? "已签到" : "未签到"}</p>}
         {r.score != null && <p>成绩 {r.score} 分　{r.assessment}</p>}
       </article>)}
-      <Pager offset={offset} total={value.total} change={page} />
+      <Pager offset={offset} total={value.total} change={setOffset} />
     </> : <Feedback error={error} reload={reload} />}
   </section>;
 }

@@ -59,9 +59,9 @@ function saveCsv(blob: Blob, filename: string) {
 }
 
 function Report({ service, filters }: Readonly<{ service: OfficeService; filters: CenterFilters }>) {
-  const [group, choose] = useState("kind");
-  const [since, start] = useState("");
-  const [until, end] = useState("");
+  const [group, setGroup] = useState("kind");
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
   const cmd = useCommand();
   const query = useCallback(() => ({ ...filters, group, since: since || undefined, until: until || undefined }),
     [filters, group, since, until]);
@@ -70,11 +70,11 @@ function Report({ service, filters }: Readonly<{ service: OfficeService; filters
     <h3>已提交单据统计</h3>
     <p>沿用当前列表筛选条件，按北京时间统计。</p>
     <div className="hx-actions">
-      <select aria-label="报表分组" value={group} onChange={(e) => choose(e.target.value)}>
+      <select aria-label="报表分组" value={group} onChange={(e) => setGroup(e.target.value)}>
         <option value="kind">业务类型</option><option value="stage">办理进度</option>
       </select>
-      <label>起始日期<input type="date" value={since} onChange={(e) => start(e.target.value)} /></label>
-      <label>截止日期<input type="date" value={until} onChange={(e) => end(e.target.value)} /></label>
+      <label>起始日期<input type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
+      <label>截止日期<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
       <button disabled={!value?.items.length || cmd.pending} onClick={() => void cmd.run(async () =>
         saveCsv(await service.exportReport(query()), "业务统计.csv"))}>导出汇总</button>
     </div>
@@ -90,7 +90,7 @@ type Props = Readonly<{ service: OfficeService; group: CenterTab; admin?: boolea
 export function BusinessCenter({ service, group, admin }: Props) {
   const kinds = groups[group];
   const linked = Number(new URLSearchParams(location.search).get("linked"));
-  const [report, showReport] = useState(false);
+  const [report, setReport] = useState(false);
   const [filters, setFilters] = useState<CenterFilters>({
     kind: group === "center" ? "" : kinds[0], linked_to: linked > 0 ? linked : undefined,
   });
@@ -139,7 +139,7 @@ export function BusinessCenter({ service, group, admin }: Props) {
     </form>
     {cmd.error && <p role="alert">{cmd.error}</p>}
     {group === "center" && <div>
-      <button aria-expanded={report} onClick={() => showReport(!report)}>{report ? "收起报表" : "自定义报表"}</button>
+      <button aria-expanded={report} onClick={() => setReport(!report)}>{report ? "收起报表" : "自定义报表"}</button>
       {report && <Report service={service} filters={filters} />}
     </div>}
     {value ? <>

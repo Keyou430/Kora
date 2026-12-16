@@ -35,7 +35,7 @@ async def create(db, ctx, data, key):
     cmd = await begin(db, ctx, "training_plan" if is_plan else "course", None, data, key)
     if cmd.result:
         return cmd.result
-    common = dict(organization_id=org, author_id=ctx.membership.id)
+    common = {"organization_id": org, "author_id": ctx.membership.id}
     if is_plan:
         if data.date.isoformat() < today():
             raise HTTPException(422, "开课日期不能早于今天")

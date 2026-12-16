@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from "react";
 import type { OfficeService, StockBatch } from "../api/services/officeService";
-import { dateLabel, useCommand, useOfficeQuery } from "./officeHooks";
+import { dateLabel, formText, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback } from "./officeUi";
 
 const labels: Record<string, string> = {
@@ -9,20 +9,20 @@ const labels: Record<string, string> = {
 
 function Batch({ service, row, reload }: Readonly<{ service: OfficeService; row: StockBatch; reload: () => void }>) {
   const history = useOfficeQuery(useCallback(() => service.stockHistory(row.request_id), [service, row.request_id]));
-  const [action, choose] = useState("issue");
+  const [action, setAction] = useState("issue");
   const cmd = useCommand();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void cmd.run(async () => {
       await service.moveStock({ request_id: row.request_id, action, expected: row.available,
-        reason: String(form.get("reason")), quantity: Number(form.get("quantity")) });
+        reason: formText(form, "reason"), quantity: Number(form.get("quantity")) });
       reload();
     });
   }
   return <div className="hx-step">
     <form className="hx-form" onSubmit={submit}>
-      <label>库存操作<select value={action} onChange={(e) => choose(e.target.value)}>
+      <label>库存操作<select value={action} onChange={(e) => setAction(e.target.value)}>
         {["issue", "return", "count", "threshold"].map((a) => <option key={a} value={a}>{labels[a]}</option>)}
       </select></label>
       <label>{action === "count" ? "实盘总量" : labels[action] + "数量"}
@@ -30,7 +30,7 @@ function Batch({ service, row, reload }: Readonly<{ service: OfficeService; row:
       </label>
       <label>操作说明<input name="reason" maxLength={300} required /></label>
       {cmd.error && <p role="alert">{cmd.error}</p>}
-      <button className="hx-primary" disabled={cmd.pending}>确认{labels[action]}</button>
+      <button type="submit" className="hx-primary" disabled={cmd.pending}>确认{labels[action]}</button>
     </form>
     <h4>批次流水</h4>
     {history.value ? history.value.items.map((event) => <p key={event.id}>
@@ -42,7 +42,7 @@ function Batch({ service, row, reload }: Readonly<{ service: OfficeService; row:
 
 export function StockLedger({ service }: Readonly<{ service: OfficeService }>) {
   const { value, error, reload } = useOfficeQuery(useCallback(() => service.stock(), [service]), false);
-  const [id, select] = useState<number>();
+  const [id, setId] = useState<number>();
   if (!value) return <Feedback error={error} reload={reload} />;
   return <section className="hx-stack">
     <div className="hx-title"><h3>批次可用库存 · {value.items.filter((b) => b.low).length} 项预警</h3>
@@ -53,7 +53,7 @@ export function StockLedger({ service }: Readonly<{ service: OfficeService }>) {
         <strong>{b.item}　{b.available} {b.unit}</strong>
         <small>{b.order}　已退 {b.returned}　预警线 {b.threshold}</small>
         {b.low && <span className="hx-tag">库存不足</span>}
-        <button aria-expanded={id === b.request_id} onClick={() => select(id === b.request_id ? undefined : b.request_id)}>
+        <button aria-expanded={id === b.request_id} onClick={() => setId(id === b.request_id ? undefined : b.request_id)}>
           {id === b.request_id ? "收起" : "操作与流水"}
         </button>
       </div>
