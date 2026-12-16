@@ -12,13 +12,13 @@ from app.models import (
     OrganizationPlacement,
 )
 from app.models.office_flow import FlowRun, FlowTask
-from app.schemas.office_flow import FlowNode, PERSONNEL
+from app.schemas.office_flow import EXTENDED, INDEPENDENT, FlowNode, PERSONNEL
 from app.services.office_flow import candidates, department_heads, eligible_for
 from app.services.office_delivery import enqueue
 
 OFFICE = (
     "leave", "certificate", "attendance", "general", "expense", "asset", "repair", "seal",
-    "supervision", *PERSONNEL,
+    "supervision", *PERSONNEL, *EXTENDED,
 )
 ACTIVE = ("pending", "claimed")
 
@@ -93,7 +93,7 @@ async def invalid_tasks(db, org, pairs):
             for task, run in group:
                 target = heads.get(run.applicant_id)
                 if target not in qualified or task.member_id != target or (
-                    n.action in ("approve", "register") and target == run.applicant_id
+                    n.action in INDEPENDENT and target == run.applicant_id
                 ):
                     denied.append(task.id)
             continue
@@ -101,7 +101,7 @@ async def invalid_tasks(db, org, pairs):
             eligible = set(await candidates(db, org, n, 0, sample.kind, strict=False))
             for t, r in group:
                 if t.member_id not in eligible or (
-                    n.action in ("approve", "register") and t.member_id == r.applicant_id
+                    n.action in INDEPENDENT and t.member_id == r.applicant_id
                 ):
                     denied.append(t.id)
             continue

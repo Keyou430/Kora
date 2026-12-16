@@ -3,6 +3,23 @@ import type { ApiClient } from "../client";
 import type { OrganizationMembershipListResponse } from "./authService";
 import { appendQuery } from "./serviceUtils";
 
+export type CenterFilters = { number?: string; kind?: string; stage?: string; offset?: number };
+export type CenterRow = {
+  id: number; number: string; kind: string; stage: string; submitted_at: string | null;
+  can_view: boolean; related_id: number | null;
+};
+type Metric = { active: number; total: number; completed: number };
+export type BusinessMetrics = Metric & {
+  scope: string; overdue: number; average_hours: number | null;
+  departments: (Metric & { name: string })[];
+  kinds: (Metric & { kind: string })[];
+  budget: { total_cents: number; spent_cents: number; reserved_cents: number } | null;
+};
+export type OfficeProposal =
+  | { intent: "apply"; form: { kind: string; reason: string; fields?: Fields; start_date?: string; end_date?: string; leave_type?: string }; preview_id: string; nodes: string[] }
+  | ({ intent: "inbox" } & Inbox)
+  | ({ intent: "progress" } & List<CenterRow>);
+export type TaskFacts = { score?: number; price_cents?: number };
 export type RegisterGroup = "personnel" | "supervision";
 export type RegisterItem = {
   id: number; number: string; kind: string; title: string | null; applicant_name: string;
@@ -118,6 +135,15 @@ export function createOfficeService(client: ApiClient) {
     editBusiness:(row:OfficeRequest,reason:string,fields:Fields)=>write<OfficeRequest>("/requests/"+row.id,{version:row.version,reason,fields},"PATCH"),
     assets:()=>get<Items<Asset>>("/business/assets"),
     ledger:()=>get<Items<Budget>>("/business/ledger"),
+    center: (filters: CenterFilters) => get<List<CenterRow>>(appendQuery("/center", filters)),
+    exportCenter: (filters: CenterFilters) =>
+      client.request<Blob>(appendQuery("/office/center/export", filters), { responseType: "blob" }),
+    metrics: () => get<BusinessMetrics>("/metrics"),
+    inventory: () => get<Items<{item: string; unit: string; quantity: number}>>("/inventory"),
+    vacancies: () => get<Items<{id: number; label: string}>>("/vacancies"),
+    propose: (text: string) => write<OfficeProposal>("/assistant/preview", { text }),
+    confirmProposal: (preview_id: string) =>
+      write<OfficeRequest>("/assistant/confirm", { preview_id, confirmed: true }),
     financeLedger: (offset: number, limit: number) =>
       get<FinanceLedgerResult>(appendQuery("/business/finance-ledger", { offset, limit })),
     registerPage: (group: RegisterGroup, stage: string, offset: number) =>
@@ -139,7 +165,7 @@ export function createOfficeService(client: ApiClient) {
     route:(id:number)=>get<{nodes:Workflow["nodes"];route_token:string|null}>("/requests/"+id+"/route"),
     submit: (row: OfficeRequest,route_token?:string) =>
       write<OfficeRequest>("/requests/" + row.id + "/submit", { version: row.version,...(route_token?{route_token}:{}) }),
-    execute:(row:OfficeRequest,action:string,comment:string,rating?:number)=>write<OfficeRequest>("/requests/"+row.id+"/actions",{version:row.version,node_task_id:row.node_task_id,action,comment,rating}),
+    execute:(row:OfficeRequest,action:string,comment:string,rating?:number,facts?:TaskFacts)=>write<OfficeRequest>("/requests/"+row.id+"/actions",{version:row.version,node_task_id:row.node_task_id,action,comment,rating,...facts}),
     decide: (row: OfficeRequest, action: string, comment: string) =>
       write<OfficeRequest>("/requests/" + row.id + "/decisions", {
         version: row.version,

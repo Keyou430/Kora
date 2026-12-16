@@ -1,5 +1,10 @@
 export const templates = {
   leave: "请假申请",
+  vacancy: "招聘需求",
+  candidate: "应聘申请",
+  training: "培训报名",
+  care: "关怀活动",
+  purchase: "采购申请",
   supervision: "督办任务",
   onboard: "入职登记",
   regularize: "转正申请",
@@ -36,7 +41,12 @@ export const ticketStates: Record<string, string> = {
   rated: "已评价",
 };
 export const labels: Record<string, string> = {
-  title: "督办事项",
+  title: "事项名称",
+  slots: "招聘人数", profile: "应聘简介", vacancy_id: "招聘需求编号", candidate_id: "录用记录",
+  checked_in_at: "签到时间", score: "考核成绩", assessment: "考核评价",
+  item: "采购物品", quantity: "采购数量", unit: "计量单位", supplier: "询价供应商",
+  price_cents: "询价单价", total_cents: "采购总额", order_number: "采购订单",
+  order_note: "下单说明", receipt: "验收说明", received_at: "入库时间",
   deadline: "截止日期",
   feedback: "办理反馈",
   archived_at: "归档时间",
@@ -46,7 +56,7 @@ export const labels: Record<string, string> = {
   registered_at: "登记时间",
   employment: "用工状态",
   document: "文件名称",
-  date: "补签日期",
+  date: "业务日期",
   action: "打卡类型",
   clock_time: "打卡时间",
   category: "类别",
@@ -65,9 +75,9 @@ export function displayField(key: string, value: string | number) {
     const types: Record<string, string> = { probation: "试用期", active: "在职", departed: "已离职" };
     return types[value] ?? value;
   }
-  if (key === "registered_at" || key === "archived_at")
+  if (key.endsWith("_at"))
     return new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
-  if (key === "amount_cents") return money(Number(value));
+  if (key.endsWith("_cents")) return money(Number(value));
   if (key === "work_status") return ticketStates[value] ?? value;
   if (key === "action") return value === "in" ? "上班" : "下班";
   return value;

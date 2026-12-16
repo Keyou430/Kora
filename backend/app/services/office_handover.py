@@ -8,13 +8,14 @@ from app.services import office_requests as req, flow_actions as flow
 from app.services.office_commands import begin, notify
 from app.schemas.office_flow import PERSONNEL
 from app.services.office_personnel import register_personnel
+from app.services.office_fulfillment import record_action
 
 
 async def execute(db, ctx, request_id, data, key):
     cmd = await begin(db, ctx, "node", request_id, data, key)
     row, _ = await req.load(db, ctx, request_id, lock=True)
     run = await flow.get_run(db, ctx.organization_id, row.kind, row.id, lock=True)
-    if not run or row.status != "approved" or row.kind not in {"repair", "asset", "supervision", *PERSONNEL}:
+    if not run or row.status != "approved" or row.kind not in {"repair", "asset", "supervision", "training", "care", "purchase", *PERSONNEL}:
         raise HTTPException(409, "当前单据没有可执行的节点")
     if cmd.result:
         return cmd.result
@@ -62,6 +63,10 @@ async def execute(db, ctx, request_id, data, key):
         elif run.status == "completed":
             fields["archived_at"] = datetime.now(UTC).isoformat()
             notify(db, row, row.applicant_id, "督办已验收归档")
+    elif row.kind in ("training", "care", "purchase") and outcome == "approved":
+        record_action(row, task.action, fields, data)
+        if run.status == "completed":
+            notify(db, row, row.applicant_id, "业务已办结")
     elif row.kind in PERSONNEL and run.status == "completed":
         await register_personnel(db, ctx, row, fields)
         if row.kind != "offboard":

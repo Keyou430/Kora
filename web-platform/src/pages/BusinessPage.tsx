@@ -4,6 +4,7 @@ import type { Fields, OfficeRequest, OfficeService } from "../api/services/offic
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
 import { useCommand, useOfficeQuery, states } from "./officeHooks";
 import { Feedback } from "./officeUi";
+import { BusinessCenter } from "./BusinessCenter";
 import { CaseRegister } from "./CaseRegister";
 import { FinanceLedger } from "./FinanceLedger";
 
@@ -29,12 +30,13 @@ function Options({
   fields,
 }: {
   service: OfficeService;
-  kind: "asset" | "expense" | "onboard" | "transfer";
+  kind: "asset" | "expense" | "onboard" | "transfer" | "vacancy" | "candidate";
   fields: Fields;
 }) {
   const { value, error, reload } = useOfficeQuery(
     useCallback(async () => {
-      if (kind === "onboard" || kind === "transfer")
+      if (kind === "candidate") return (await service.vacancies()).items;
+      if (kind === "onboard" || kind === "transfer" || kind === "vacancy")
         return (await service.personnelPositions()).items;
       if (kind === "asset")
         return (await service.assets()).items
@@ -46,6 +48,8 @@ function Options({
   );
   if (!value) return <Feedback error={error} reload={reload} />;
   const [field, label] = {
+    candidate: ["vacancy_id", "招聘岗位"],
+    vacancy: ["position_id", "招聘部门与岗位"],
     asset: ["asset_id", "借用资产"],
     expense: ["category", "费用科目"],
     onboard: ["position_id", "目标部门与岗位"],
@@ -74,7 +78,12 @@ export function BusinessForm({
   const [draft, setDraft] = useState(original?.status === "draft" ? original : undefined);
   const [stale, setStale] = useState(false);
   const cmd = useCommand();
-  const fields = original?.fields ?? {};
+  const query = new URLSearchParams(location.search);
+  const fields: Fields = { ...original?.fields };
+  if (kind === "onboard" && !original && query.has("candidate")) {
+    fields.candidate_id = Number(query.get("candidate"));
+    fields.position_id = Number(query.get("position"));
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -83,8 +92,10 @@ export function BusinessForm({
     for (const [key, value] of form.entries())
       if (key !== "reason") input[key] = String(value).trim();
     if (kind === "expense") input.amount_cents = cents(String(input.amount_cents)) ?? 0;
-    if (kind === "asset") input.asset_id = Number(input.asset_id);
-    if (kind === "onboard" || kind === "transfer") input.position_id = Number(input.position_id);
+    for (const key of ["asset_id", "position_id", "slots", "quantity", "vacancy_id"]) {
+      if (key in input) input[key] = Number(input[key]);
+    }
+    if (kind === "onboard" && fields.candidate_id) input.candidate_id = fields.candidate_id;
     const reason = text(form, "reason");
     void cmd.run(
       async () => {
@@ -112,6 +123,18 @@ export function BusinessForm({
         <h2>{templates[kind]}</h2>
         <a href="/office">返回办事大厅</a>
       </div>
+      {kind === "vacancy" && field("slots", "招聘人数", "number")}
+      {kind === "candidate" && field("profile", "应聘简介")}
+      {kind === "onboard" && fields.candidate_id && <p>关联录用记录 #{fields.candidate_id}，须使用原录用岗位。</p>}
+      {(kind === "training" || kind === "care") && <>
+        {field("title", kind === "training" ? "课程名称" : "活动名称")}
+        {field("date", "活动日期", "date")}
+      </>}
+      {kind === "purchase" && <>
+        {field("item", "采购物品")}
+        {field("quantity", "采购数量", "number")}
+        {field("unit", "计量单位")}
+      </>}
       {kind === "supervision" && <>
         {field("title", "督办事项")}
         {field("deadline", "截止日期", "date")}
@@ -144,7 +167,7 @@ export function BusinessForm({
           {field("clock_time", "打卡时间", "time")}
         </>
       )}
-      {(kind === "asset" || kind === "expense" || kind === "onboard" || kind === "transfer") && (
+      {(kind === "asset" || kind === "expense" || kind === "onboard" || kind === "transfer" || kind === "vacancy" || kind === "candidate") && (
         <Options kind={kind} fields={fields} service={service} />
       )}
       {kind === "expense" && (
@@ -188,6 +211,7 @@ export function BusinessForm({
 }
 
 const tabs = {
+  center: "全部单据", recruit: "招聘管理", training: "培训管理", care: "关怀活动", purchase: "采购入库",
   attendance: "我的考勤", asset: "资产借还", repair: "报修工单", expense: "费用预算",
   finance: "报销明细", supervision: "督办跟踪", personnel: "人事变动",
 };
@@ -195,9 +219,11 @@ type Tab = keyof typeof tabs;
 export function BusinessPage({ service, admin }: Props) {
   const selected = new URLSearchParams(location.search).get("tab") ?? "";
   const tab: Tab = Object.hasOwn(tabs, selected) ? (selected as Tab) : "attendance";
+  const register = tab === "center" || tab === "recruit" || tab === "training" || tab === "care" || tab === "purchase";
   const createKind = tab === "finance" ? "expense" : tab;
   let content;
-  if (tab === "finance") content = <FinanceLedger service={service} />;
+  if (register) content = <BusinessCenter key={tab} group={tab} service={service} admin={admin} />;
+  else if (tab === "finance") content = <FinanceLedger service={service} />;
   else if (tab === "supervision" || tab === "personnel")
     content = <CaseRegister service={service} group={tab} key={tab} />;
   else content = <Records tab={tab} service={service} admin={admin} />;
@@ -205,7 +231,7 @@ export function BusinessPage({ service, admin }: Props) {
     <section className="hx-card">
       <div className="hx-title">
         <h2>业务台账</h2>
-        {createKind !== "personnel" && <a className="hx-primary" href={"/office?new=" + createKind}>
+        {!register && createKind !== "personnel" && createKind !== "recruit" && createKind !== "center" && <a className="hx-primary" href={"/office?new=" + createKind}>
           ＋ {templates[createKind]}
         </a>}
       </div>

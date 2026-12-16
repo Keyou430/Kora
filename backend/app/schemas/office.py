@@ -39,6 +39,7 @@ class BusinessInput(Input):
     kind: Literal[
         "certificate", "attendance", "general", "seal", "repair", "asset", "expense",
         "supervision", "onboard", "regularize", "transfer", "offboard",
+        "vacancy", "candidate", "training", "care", "purchase",
     ]
     reason: str = Field(min_length=1, max_length=500)
     fields: dict = Field(default_factory=dict)
@@ -50,7 +51,12 @@ class BusinessInput(Input):
         # 只接受对应模板的业务输入。工单状态、办理人和评价均由后续动作写入。
         keys = {
             "supervision": {"title", "deadline"},
-            "onboard": {"position_id"},
+            "onboard": {"position_id", "candidate_id"},
+            "vacancy": {"position_id", "slots"},
+            "candidate": {"vacancy_id", "profile"},
+            "training": {"title", "date"},
+            "care": {"title", "date"},
+            "purchase": {"item", "quantity", "unit"},
             "regularize": {"summary"},
             "transfer": {"position_id"},
             "offboard": {"handover"},
@@ -62,10 +68,10 @@ class BusinessInput(Input):
             "expense": {"category", "amount_cents", "purpose"},
             "asset": {"asset_id"},
         }[self.kind]
-        if f.keys() - keys or keys - {"purpose"} - f.keys():
+        if f.keys() - keys or keys - {"purpose", "candidate_id"} - f.keys():
             raise ValueError("申请字段与模板不符")
         for key, value in f.items():
-            if key in ("asset_id", "amount_cents", "position_id"):
+            if key in ("asset_id", "amount_cents", "position_id", "candidate_id", "vacancy_id", "slots", "quantity"):
                 if type(value) is not int or not 1 <= value <= 2147483647:
                     raise ValueError("金额、岗位或资产编号无效")
             elif (
@@ -76,9 +82,11 @@ class BusinessInput(Input):
                 raise ValueError("请填写有效的业务字段")
             else:
                 f[key] = value.strip()
+        if f.get("quantity", 0) > 1000000 or f.get("slots", 0) > 10000:
+            raise ValueError("申请数量超出上限")
         if self.kind == "supervision":
             f["deadline"] = date.fromisoformat(f["deadline"]).isoformat()
-        if self.kind == "attendance":
+        if self.kind in ("attendance", "training", "care"):
             f["date"] = date.fromisoformat(f["date"]).isoformat()
         if self.kind == "expense":
             amount = f.get("amount_cents")

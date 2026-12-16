@@ -25,13 +25,18 @@ function setup() {
 }
 
 describe("FlowDesigner", () => {
-  it("provides fifteen schema-compatible business presets", async () => {
+  it("provides twenty schema-compatible business presets", async () => {
     const { request } = setup();
     const selector = await screen.findByLabelText("业务类型");
-    expect(within(selector).getAllByRole("option")).toHaveLength(15);
+    expect(within(selector).getAllByRole("option")).toHaveLength(20);
 
     const cases = [
       ["leave", ["approve"]],
+      ["vacancy", ["approve"]],
+      ["candidate", ["approve", "approve"]],
+      ["training", ["approve", "checkin", "assess"]],
+      ["care", ["approve", "feedback"]],
+      ["purchase", ["approve", "quote", "order", "receive"]],
       ["supervision", ["approve", "handover", "accept"]],
       ["onboard", ["approve", "register"]],
       ["regularize", ["approve", "register"]],
@@ -82,16 +87,7 @@ describe("FlowDesigner", () => {
       expect(body.nodes.map((node) => node.action)).toEqual(actions);
       expect(body.nodes.every((node) => node.name.trim().length > 0)).toBe(true);
       expect(new Set(body.nodes.map((node) => node.key)).size).toBe(body.nodes.length);
-      const requiredTail =
-        kind === "supervision" ? ["handover", "accept"]
-        : ["onboard", "regularize", "transfer", "offboard"].includes(kind) ? ["register"]
-        : kind === "repair"
-          ? ["repair", "accept", "rate"]
-          : kind === "asset"
-            ? ["issue", "sign", "return", "inspect"]
-            : kind === "project"
-              ? ["handover", "confirm", "accept"]
-              : [];
+      const requiredTail = actions.filter((action) => action !== "approve");
       const pathActions = body.nodes.map((node) => node.action).filter((action) => action !== "cc");
       expect(pathActions.slice(pathActions.length - requiredTail.length)).toEqual(requiredTail);
       if (kind === "project") {

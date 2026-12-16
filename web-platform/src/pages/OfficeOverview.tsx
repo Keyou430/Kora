@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import type { OfficeService, OfficeRequest } from "../api/services/officeService";
 import { titleOf } from "./businessTypes";
 import { useOfficeQuery, states, dateLabel } from "./officeHooks";
+import { OperationsMetrics } from "./OperationsMetrics";
 import { Feedback } from "./officeUi";
 type Props = { service: OfficeService };
 
@@ -104,6 +105,7 @@ export function InsightsPage({ service }: Props) {
   const status = { pending: "等待投递", failed: "投递失败", skipped: "已跳过", sent: "投递成功" };
   return (
     <div className="hx-stack">
+      <OperationsMetrics service={service} />
       <section className="hx-card">
         <div className="hx-title">
           <h2>{admin ? "组织办事概览" : "我的办事概览"}</h2>

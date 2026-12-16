@@ -15,8 +15,9 @@ from app.models import (
     User,
 )
 from app.schemas.office import RequestView, BusinessInput
-from app.schemas.office_flow import PERSONNEL
+from app.schemas.office_flow import EXTENDED, PERSONNEL
 from app.services.office_personnel import prepare_personnel
+from app.services import office_recruit
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
 from app.services.office_flow import chosen, eligible
@@ -189,6 +190,8 @@ async def views(db, ctx, rows):
         if (row.kind == "supervision" and row.applicant_id == ctx.membership.id
                 and run and run.status == "active" and run.nodes[run.cursor]["action"] == "handover"):
             actions.append("urge")
+        if row.kind == "candidate" and row.status == "approved" and row.applicant_id == ctx.membership.id:
+            actions.append("onboard")
         if not actions:
             raise HTTPException(404, "找不到申请")
         detail = details.get(row.id)
@@ -274,30 +277,37 @@ async def draft(db, ctx, data, key, request_id=None):
                 or old.kind != data.kind
             ):
                 raise HTTPException(404, "找不到可重提申请")
-        row = OfficeRequest(
-            organization_id=org,
-            applicant_id=ctx.membership.id,
-            number="HX" + datetime.now(UTC).strftime("%Y%m%d") + "-" + uuid4().hex[:12],
-            previous_id=data.previous_id,
-        )
-        db.add(row)
-        await db.flush()
-        if getattr(data, "kind", "leave") == "leave":
-            db.add(
-                LeaveDetail(
-                    organization_id=org,
-                    request_id=row.id,
-                    **data.model_dump(exclude={"kind", "previous_id"}),
-                )
-            )
-        else:
-            db.add(
-                BusinessDetail(
-                    organization_id=org, request_id=row.id, reason=data.reason, fields=data.fields
-                )
-            )
-            row.kind = data.kind
+        row = await create_row(db, ctx, data)
     return await complete(db, ctx, row, cmd)
+
+
+async def create_row(db, ctx, data):
+    org = ctx.organization_id
+    row = OfficeRequest(
+        organization_id=org,
+        applicant_id=ctx.membership.id,
+        number="HX" + datetime.now(UTC).strftime("%Y%m%d") + "-" + uuid4().hex[:12],
+        previous_id=data.previous_id,
+    )
+    db.add(row)
+    await db.flush()
+    if getattr(data, "kind", "leave") == "leave":
+        db.add(
+            LeaveDetail(
+                organization_id=org,
+                request_id=row.id,
+                **data.model_dump(exclude={"kind", "previous_id"}),
+            )
+        )
+    else:
+        db.add(
+            BusinessDetail(
+                organization_id=org, request_id=row.id, reason=data.reason, fields=data.fields
+            )
+        )
+        row.kind = data.kind
+    await db.flush()
+    return row
 
 
 async def route_for(db, row, business=None):
@@ -313,7 +323,7 @@ async def route_for(db, row, business=None):
         business.fields.get("amount_cents", 0) if business else 0,
     )
     # 新业务依赖必经的登记或反馈节点，禁止静默回退为旧主管审批。
-    if (row.kind in PERSONNEL or row.kind == "supervision") and not route:
+    if row.kind in {*PERSONNEL, *EXTENDED, "supervision"} and not route:
         raise HTTPException(409, "请管理员先发布对应的固定流程模板",
                             headers={"X-Office-Conflict": "configuration"})
     return route
@@ -344,10 +354,13 @@ async def submit(db, ctx, request_id, data, key):
         )
     if row.kind in PERSONNEL:
         await prepare_personnel(db, row, business)
-    if row.kind == "supervision":
+    if row.kind in ("vacancy", "candidate", "onboard"):
+        await office_recruit.prepare(db, row, business)
+    if row.kind in ("supervision", "training", "care"):
         from datetime import timedelta
-        if business.fields["deadline"] < (datetime.now(UTC) + timedelta(hours=8)).date().isoformat():
-            raise HTTPException(422, "督办截止日期不能早于今天")
+        day = business.fields.get("deadline") or business.fields["date"]
+        if day < (datetime.now(UTC) + timedelta(hours=8)).date().isoformat():
+            raise HTTPException(422, "活动或截止日期不能早于今天")
     chain = (
         [n["actors"][0] for n in route["nodes"] if n["action"] == "approve"]
         if route

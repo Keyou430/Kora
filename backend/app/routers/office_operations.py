@@ -10,7 +10,6 @@ from app.auth.dependencies import OrganizationContext, has_permission, require_p
 from app.config import get_settings
 from app.database import get_db
 from app.models import (
-    ApprovalStep,
     NotificationOutbox,
     OfficeMessage,
     OfficeRequest,
@@ -22,7 +21,7 @@ from app.routers.portal import require_internal_member
 from app.services.office_commands import begin, finish
 from app.services.office_delivery import EVENT
 from app.services.office_requests import views
-from app.services.flow_actions import office_ids, disqualified
+from app.services.office_center import detail_scope
 
 router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
@@ -80,25 +79,9 @@ async def read_all(
 
 @router.get("/search")
 async def search(db: DB, ctx: Apply, q: str = Query(min_length=1, max_length=64)):
-    r, s, m = OfficeRequest, ApprovalStep, OrganizationMembership
-    org, member = ctx.organization_id, ctx.membership.id
-    visible = or_(
-        r.applicant_id == member,
-        r.id.in_(office_ids(org, member, denied=await disqualified(db, org, member))),
-    )
-    if has_permission(ctx.membership, "office:review"):
-        visible = or_(
-            visible,
-            select(s.id)
-            .where(
-                s.organization_id == org,
-                s.request_id == r.id,
-                s.request_id.not_in(office_ids(org)),
-                s.reviewer_id == member,
-                or_(s.status == "active", s.decided_at.is_not(None)),
-            )
-            .exists(),
-        )
+    r, m = OfficeRequest, OrganizationMembership
+    org = ctx.organization_id
+    visible = await detail_scope(db, ctx)
     term = q.strip()
     if not term:
         return {"items": []}

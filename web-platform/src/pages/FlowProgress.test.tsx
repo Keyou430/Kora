@@ -70,5 +70,5 @@ it("offers a claim only to the assigned group", async () => {
     />,
   );
   fireEvent.click(await screen.findByText("领取任务"));
-  expect(execute).toHaveBeenCalledWith(row, "claim", "", undefined);
+  expect(execute).toHaveBeenCalledWith(row, "claim", "", undefined, undefined);
 });

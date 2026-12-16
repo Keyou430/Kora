@@ -10,6 +10,7 @@ import { PortalPage } from "../pages/PortalPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
 import { Brand } from "../pages/OfficeArt";
 import { BusinessPage } from "../pages/BusinessPage";
+import { OfficeAssistant } from "../pages/OfficeAssistant";
 import { WorkspaceTools } from "../pages/WorkspaceTools";
 import { SystemsAccessPage } from "../pages/SystemsAccessPage";
 import { InsightsPage, SearchBox } from "../pages/OfficeOverview";
@@ -165,6 +166,9 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           {route === "chat" && (
             <ChatPage cache={auth.cache} organizationId={org} pipeline={services.pipeline}
               service={services.chat} stream={services.chatStream} />
+          )}
+          {route === "assistant" && user.permissions.includes("office:apply") && (
+            <OfficeAssistant key={org} service={service} />
           )}
           {route==="services"&&<BusinessPage service={service} admin={admin}/>}
           {route==="insights"&&<InsightsPage service={service}/>}

@@ -231,3 +231,36 @@ async def test_concurrent_personnel_submissions_create_one_active_run(scale_team
     assert sorted(row.status_code for row in results) == [200, 409]
     page = await team.api(4, "/register?group=personnel&stage=active")
     assert page["total"] == 1
+
+
+async def test_concurrent_agent_confirmation_submits_once(scale_team):
+    team = scale_team
+    preview = await team.api(0, "/assistant/preview", {"text": "申请通用事项 办公设备 调拨"})
+    body = dict(preview_id=preview["preview_id"], confirmed=True)
+    rows = await asyncio.gather(*(team.api(0, "/assistant/confirm", body) for _ in range(3)))
+    assert len({r["id"] for r in rows}) == 1
+    assert (await team.api(0, "/metrics"))["active"] == 1
+    assert (await team.api(0, "/center"))["total"] == 1
+
+
+async def test_concurrent_offers_preserve_capacity(scale_team):
+    from test_office_joint_review import start
+
+    team = scale_team
+    pos = (await team.api(0, "/personnel/positions"))["items"][0]["id"]
+    vacancy = await start(team, [node()], dict(kind="vacancy", reason="补员",
+                                               fields={"position_id": pos, "slots": 1}))
+    await vote(team, vacancy, 1)
+    await publish(team, [node("interview", [team.ids[1]]), node("offer", [team.ids[2]])], "candidate")
+    pending = []
+    for actor in (0, 3):
+        row = await team.api(actor, "/requests", dict(kind="candidate", reason="内部应聘",
+                             fields={"vacancy_id": vacancy["id"], "profile": "研发"}), expect=201)
+        path = f"/requests/{row['id']}"
+        token = (await team.api(actor, path + "/route"))["route_token"]
+        await team.api(actor, path + "/submit", dict(version=1, route_token=token))
+        await vote(team, row, 1)
+        pending.append(row)
+    responses = await asyncio.gather(*(vote(team, row, 2, expect=None) for row in pending))
+    assert sorted(res.status_code for res in responses) == [200, 409]
+    assert not (await team.api(0, "/vacancies"))["items"]

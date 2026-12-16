@@ -10,7 +10,7 @@ import { isBusiness, labels, displayField, titleOf } from "./businessTypes";
 type Props = { service: OfficeService; requestId?: number; draftKey?:string };
 const registerTabs: Record<string, string> = {
   onboard: "personnel", regularize: "personnel", transfer: "personnel", offboard: "personnel",
-  expense: "finance",
+  expense: "finance", vacancy: "recruit", candidate: "recruit",
 };
 const categories: Record<string, string> = {
   annual: "年假",
@@ -127,6 +127,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
     ? <BusinessForm service={service} original={r} kind={r.kind}/>
     : <Form service={service} original={r} />;
   const registerTab = registerTabs[r.kind] ?? r.kind;
+  const interview = r.kind === "candidate" && r.current_step_id === r.steps[0]?.id;
   const can = r.allowed_actions.includes("approve");
   function decide(action: string) {
     if (!r) return;
@@ -148,9 +149,12 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
       {isBusiness(r.kind)? <div className="hx-fields">
         {Object.entries(r.fields??{}).filter(([key])=>labels[key]).map(([key,value])=><div key={key}><small>{labels[key]}</small><b>{displayField(key,value)}</b></div>)}
-        {["repair","asset","finance","attendance","personnel","supervision"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
+        {["repair","asset","finance","attendance","personnel","supervision","training","recruit","purchase","care"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
       </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
+      {r.allowed_actions.includes("onboard") && (
+        <a className="hx-primary" href={`/office?new=onboard&candidate=${r.id}&position=${r.fields.position_id}`}>办理入职登记</a>
+      )}
       {r.allowed_actions.includes("urge") && (
         <div className="hx-actions">
           <button disabled={cmd.pending} onClick={() => void cmd.run(async () => {
@@ -173,7 +177,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {(can || !!comment) && (
         <label>
-          审批意见
+          {interview ? "面试评价（必填）" : "审批意见"}
           <textarea
             readOnly={!can}
             value={comment}
@@ -188,7 +192,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
           <button disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
             驳回
           </button>
-          <button className="hx-primary" disabled={cmd.pending} onClick={() => decide("approve")}>
+          <button className="hx-primary" disabled={cmd.pending || (interview && !comment.trim())} onClick={() => decide("approve")}>
             通过
           </button>
         </div>

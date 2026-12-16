@@ -3,6 +3,7 @@ import type { AppRuntime } from "../app/appRuntime";
 import "./FlowDesigner.css";
 
 type Kind =
+  | "vacancy" | "candidate" | "training" | "care" | "purchase"
   | "leave"
   | "general"
   | "expense"
@@ -19,6 +20,7 @@ type Kind =
   | "offboard"
   | "report";
 type Action =
+  | "checkin" | "assess" | "feedback" | "quote" | "order" | "receive"
   | "approve"
   | "cc"
   | "repair"
@@ -72,6 +74,11 @@ type Props = {
 };
 const businessTypes: { kind: Kind; label: string }[] = [
   { kind: "leave", label: "请假" },
+  { kind: "vacancy", label: "招聘需求" },
+  { kind: "candidate", label: "应聘申请" },
+  { kind: "training", label: "培训报名" },
+  { kind: "care", label: "关怀活动" },
+  { kind: "purchase", label: "采购申请" },
   { kind: "supervision", label: "督办任务" },
   { kind: "onboard", label: "入职登记" },
   { kind: "regularize", label: "转正申请" },
@@ -89,6 +96,8 @@ const businessTypes: { kind: Kind; label: string }[] = [
 ];
 const actionLabels: Record<Action, string> = {
   approve: "审批",
+  checkin: "本人签到", assess: "考核登记", feedback: "活动反馈",
+  quote: "询价", order: "下单", receive: "验收入库",
   cc: "抄送",
   repair: "维修办理",
   accept: "验收",
@@ -134,6 +143,14 @@ const emptyNode = (index: number, action: Action = "approve"): Node => ({
   return_to: null,
 });
 function preset(kind: Kind): Node[] {
+  if (kind === "candidate")
+    return [{ ...emptyNode(1), name: "面试评价" }, { ...emptyNode(2), name: "录用审批", source: "director" }];
+  if (kind === "training")
+    return [emptyNode(1), { ...emptyNode(2, "checkin"), source: "applicant" }, emptyNode(3, "assess")];
+  if (kind === "care") return [emptyNode(1), { ...emptyNode(2, "feedback"), source: "applicant" }];
+  if (kind === "purchase")
+    return [emptyNode(1), { ...emptyNode(2, "quote"), source: "members" },
+      { ...emptyNode(3, "order"), source: "members" }, { ...emptyNode(4, "receive"), source: "members" }];
   if (kind === "supervision")
     return [
       emptyNode(1),

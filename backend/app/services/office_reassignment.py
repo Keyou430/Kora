@@ -41,6 +41,14 @@ async def options(db, run, task):
         assigned.update(t.member_id for t in tasks if t.action == opposite)
         if task.action == "handover":
             assigned.add(run.applicant_id)
+    if run.kind == "purchase" and task.action in ("quote", "order", "receive"):
+        opposite_actions = {"quote", "order"} if task.action == "receive" else {"receive"}
+        assigned.update(mid for n in run.nodes if n["action"] in opposite_actions for mid in n["actors"])
+        assigned.update(t.member_id for t in tasks if t.action in opposite_actions)
+    if run.kind == "candidate" and task.action == "approve":
+        assigned.update(mid for i, n in enumerate(run.nodes)
+                        if i != task.position and n["action"] == "approve" for mid in n["actors"])
+        assigned.update(t.member_id for t in tasks if t.action == "approve" and t.position != task.position)
     return [i for i in ids if i not in assigned]
 
 

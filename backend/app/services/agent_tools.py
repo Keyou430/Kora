@@ -19,6 +19,7 @@ DRAFT = "pipeline.draft"
 RUN_DRAFT = "pipeline.run_draft"
 APPROVE = "hermes.approve_once"
 WORKSPACE = "system.summary"
+OFFICE = "office.request"
 
 # 工具名只能来自服务端调用点。空权限和未登记工具均拒绝，包括管理员。
 RULES = MappingProxyType({
@@ -30,6 +31,7 @@ RULES = MappingProxyType({
     RUN_DRAFT: ("pipeline:write", "pipeline:run"),
     APPROVE: ("chat:route",),
     WORKSPACE: ("systems:read", "systems:access"),
+    OFFICE: ("office:apply",),
 })
 
 

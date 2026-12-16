@@ -42,7 +42,9 @@ def workspace_actions(code, permission, member):
         return []
     actions = [{"label": label, "path": path}]
     registers = {"finance": ("报销明细", "finance"), "supervision": ("督办跟踪", "supervision"),
-                 "hr": ("人事变动", "personnel")}
+                 "hr": ("人事变动", "personnel"), "recruit": ("招聘管理", "recruit"),
+                 "training": ("培训管理", "training"), "care": ("关怀活动", "care"),
+                 "supply-chain": ("采购与入库", "purchase"), "erp": ("采购与入库", "purchase")}
     if code in registers:
         title, tab = registers[code]
         actions.append({"label": title, "path": f"/services?tab={tab}"})

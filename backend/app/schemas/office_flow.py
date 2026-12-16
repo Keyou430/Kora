@@ -20,10 +20,16 @@ Kind = Literal[
     "regularize",
     "transfer",
     "offboard",
+    "vacancy", "candidate", "training", "care", "purchase",
 ]
 # 各业务拥有自己的动作，执行环节不得排在审批前。
 PERSONNEL = frozenset({"onboard", "regularize", "transfer", "offboard"})
+EXTENDED = ("vacancy", "candidate", "training", "care", "purchase")
+INDEPENDENT = ("approve", "register", "assess", "quote", "order", "receive")
 TAIL = {
+    "training": ["checkin", "assess"],
+    "care": ["feedback"],
+    "purchase": ["quote", "order", "receive"],
     **{kind: ["register"] for kind in PERSONNEL},
     "supervision": ["handover", "accept"],
     "repair": ["repair", "accept", "rate"],
@@ -47,6 +53,7 @@ class FlowNode(Input):
         "inspect",
         "handover",
         "register",
+        "checkin", "assess", "feedback", "quote", "order", "receive",
         "confirm",
     ] = "approve"
     source: Literal[
@@ -75,7 +82,7 @@ class FlowNode(Input):
         ):
             raise ValueError("办理人来源不完整")
         if self.source == "applicant" and self.action not in (
-            "accept",
+            "accept", "checkin", "feedback",
             "rate",
             "sign",
             "return",
@@ -118,6 +125,8 @@ class TaskAction(Version):
     action: Literal["claim", "complete", "back"]
     comment: str = Field(default="", max_length=500)
     rating: int | None = Field(default=None, ge=1, le=5)
+    score: int | None = Field(default=None, strict=True, ge=0, le=100)
+    price_cents: int | None = Field(default=None, strict=True, ge=1, le=2147483647)
 
 
 class Submit(Version):

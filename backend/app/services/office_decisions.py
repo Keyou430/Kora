@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext
 from app.schemas.office import DecisionInput, RequestView
-from app.services import flow_actions as flow
+from app.services import flow_actions as flow, office_recruit
 from app.services.office_commands import begin, notify
 from app.services.office_requests import allowed, check_version, complete, load
 from app.models.office_business import BusinessDetail, OfficeBudget, AssetAssignment
@@ -27,6 +27,8 @@ async def decide(
     active = next((s for s in steps if s.status == "active"), None)
     if data.action not in actions or not active or active.id != data.step_id:
         raise HTTPException(403, "仅当前审批人可办理本步骤")
+    if row.kind == "candidate" and active.step_order == 1 and not data.comment.strip():
+        raise HTTPException(422, "请先填写面试评价")
     now = datetime.now(UTC)
     if run:
         outcome = await flow.apply(db, ctx, run, data.node_task_id, data.action, data.comment)
@@ -60,6 +62,8 @@ async def decide(
                 BusinessDetail.request_id == row.id,
             )
         )
+        if row.kind == "candidate" and active.status == "approved":
+            await office_recruit.require_slot(db, ctx.organization_id, detail.fields["vacancy_id"], row.id)
         if detail and row.kind == "expense":
             budget = await db.scalar(
                 select(OfficeBudget)

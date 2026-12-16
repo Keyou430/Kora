@@ -135,6 +135,10 @@
   overflow: auto;
   white-space: nowrap;
 }
+.hx-register-tabs {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
 .hx-tabs a {
   color: var(--muted);
   padding-bottom: 9px;

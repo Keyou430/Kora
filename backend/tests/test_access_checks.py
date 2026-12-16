@@ -41,7 +41,7 @@ def test_route_check_detects_missing_protection_conflict_and_orphan():
 def test_tool_rules_and_call_sites_are_authorized():
     assert check_tool_authorization(
         RULES, DEFAULT_PERMISSIONS,
-        ["app/services/agent_tools.py", "app/routers/chat.py"],
+        ["app/services/agent_tools.py", "app/routers/chat.py", "app/services/office_assistant.py"],
     ) == []
 
 

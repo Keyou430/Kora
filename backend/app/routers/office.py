@@ -16,7 +16,8 @@ from app.schemas.office import (
 )
 from app.services.flow_actions import office_ids
 from app.services import office_requests as requests
-from app.services import office_decisions, office_messages
+from app.services import office_fulfillment, office_metrics, office_recruit
+from app.services import office_assistant, office_center, office_decisions, office_messages
 from app.schemas.office_flow import Submit, TaskAction
 from app.schemas.office import DecisionInput, ReassignInput
 from app.services import office_reassignment, office_personnel, office_register
@@ -171,3 +172,38 @@ async def personnel_positions(db: DB, ctx: Apply):
 })
 async def urge(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
     return await office_register.urge(db, ctx, request_id, data, key)
+
+
+@router.get("/center")
+async def center(db: DB, ctx: Apply, filters: Annotated[office_center.CenterQuery, Query()]):
+    return await office_center.page(db, ctx, filters)
+
+
+@router.get("/center/export", responses={422: {"description": "超出导出上限"}})
+async def export_center(db: DB, ctx: Apply, filters: Annotated[office_center.CenterQuery, Query()]):
+    return await office_center.export_csv(db, ctx, filters)
+
+
+@router.post("/assistant/preview")
+async def assistant_preview(data: office_assistant.Instruction, db: DB, ctx: Apply):
+    return await office_assistant.preview(db, ctx, data)
+
+
+@router.post("/assistant/confirm", response_model=RequestView)
+async def assistant_confirm(data: office_assistant.Confirmation, db: DB, ctx: Apply):
+    return await office_assistant.confirm(db, ctx, data)
+
+
+@router.get("/vacancies")
+async def vacancies(db: DB, ctx: Apply):
+    return await office_recruit.vacancies(db, ctx.organization_id)
+
+
+@router.get("/inventory")
+async def inventory(db: DB, ctx: Annotated[OrganizationContext, Depends(require_permission("org:admin"))]):
+    return await office_fulfillment.inventory(db, ctx.organization_id)
+
+
+@router.get("/metrics")
+async def metrics(db: DB, ctx: Apply):
+    return await office_metrics.metrics(db, ctx)

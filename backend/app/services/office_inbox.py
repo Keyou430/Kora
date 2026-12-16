@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.office_flow import FlowRun, FlowTask
 from app.models import OrganizationPlacement
-from app.schemas.office_flow import FlowNode
+from app.schemas.office_flow import INDEPENDENT, FlowNode
 from app.services.office_flow import eligible_for
 from app.services.flow_actions import ACTIVE, OFFICE, office_ids, disqualified
 from app.auth.dependencies import OrganizationContext, has_permission
@@ -80,7 +80,7 @@ async def task_visibility(db, org, mid):
             elif mid not in node.members:
                 continue
             else:
-                relation = r.applicant_id != mid if node.action in ("approve", "register") else True
+                relation = r.applicant_id != mid if node.action in INDEPENDENT else True
             # 分页与计数再次绑定原始快照，防止两次查询间新增的路径套用别的资格。
             rules.append(
                 and_(
@@ -261,6 +261,11 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
                                     "seal": "用印申请",
                                     "repair": "报修工单",
                                     "asset": "资产借用",
+                                    "vacancy": "招聘需求",
+                                    "candidate": "应聘申请",
+                                    "training": "培训报名",
+                                    "care": "关怀活动",
+                                    "purchase": "采购申请",
                                     "supervision": "督办任务",
                                     "onboard": "入职登记",
                                     "regularize": "转正申请",

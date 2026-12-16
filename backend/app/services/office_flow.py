@@ -14,7 +14,7 @@ from app.models import (
     Role,
 )
 from app.models.office_flow import FlowTemplate as T
-from app.schemas.office_flow import FlowNode, PERSONNEL, TAIL
+from app.schemas.office_flow import INDEPENDENT, FlowNode, PERSONNEL, TAIL
 from app.auth.data_scope import membership_permission
 from app.services.audit import record_audit
 
@@ -164,7 +164,7 @@ async def candidates(db, org, node, applicant, kind, *, strict=True):
             result = result[-1:] if requested[-1] in ids else []
     else:
         result = sorted(ids)
-    if node.action in ("approve", "register"):
+    if node.action in INDEPENDENT:
         if requested and applicant in result:
             return []
         result = [i for i in result if i != applicant]
@@ -179,6 +179,8 @@ def validate_shape(kind, nodes):
     approvals = len(path) - len(tail)
     if kind == "project" and approvals != 0 or kind != "project" and approvals < 1:
         invalid("缺少必经节点")
+    if kind == "candidate" and (approvals < 2 or any(n.unit_id for n in nodes if n.action == "approve")):
+        invalid("应聘须保留独立的面试评价和录用审批")
     if path != ["approve"] * approvals + tail:
         invalid("节点顺序与业务必经动作不符")
     if approvals and not any(
@@ -198,8 +200,8 @@ def validate_shape(kind, nodes):
             or not any(x.key == n.return_to and x.action in ("repair", "handover") for x in nodes)
         ):
             invalid("验收仅能退回已配置的执行节点")
-        if n.action in ("rate", "sign", "return") and n.source != "applicant":
-            invalid("评价、签收与归还由原发起人办理")
+        if n.action in ("rate", "sign", "return", "checkin", "feedback") and n.source != "applicant":
+            invalid("该节点必须由发起人本人办理")
         if n.mode == "quorum" and n.source == "members" and n.quorum > len(set(n.members)):
             invalid("有效人数不足")
 
@@ -245,17 +247,37 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
         ids = await candidates(db, org, n, applicant, kind)
         if len(ids) < (n.quorum or 1):
             invalid(n.name + " 未找到足够的合格人员，请联系管理员")
+        if n.mode == "sequence" and n.action in ("quote", "order", "receive", "assess") and len(ids) > 1:
+            invalid("单值登记节点不能按顺序重复办理")
         if n.mode == "sequence":
             for mid in ids:
                 result.append(dict(**n.model_dump(), actors=[mid]))
         else:
             result.append(dict(**n.model_dump(), actors=ids))
+    validate_participants(kind, applicant, result)
+    return result
+
+
+def validate_participants(kind, applicant, result):
+    # 单值业务结果只能由一人完成。多人候选采用先领取后办理，原始多人审批规则保持不变。
+    for node in result:
+        if node["action"] in ("quote", "order", "receive", "assess"):
+            if len(node["actors"]) > 1 and node["mode"] != "any":
+                invalid("该节点有多名候选人时须设置任一人领取")
+    if kind == "candidate":
+        reviewers = [set(n["actors"]) for n in result if n["action"] == "approve"]
+        if reviewers[0] & reviewers[-1]:
+            invalid("面试评价与最终录用审批需分人办理")
+    if kind == "purchase":
+        buyers = {mid for n in result if n["action"] in ("quote", "order") for mid in n["actors"]}
+        receivers = {mid for n in result if n["action"] == "receive" for mid in n["actors"]}
+        if buyers & receivers:
+            invalid("采购经办人与验收人必须分开")
     if kind == "supervision":
         implementers = {mid for n in result if n["action"] == "handover" for mid in n["actors"]}
         reviewers = {mid for n in result if n["action"] == "accept" for mid in n["actors"]}
         if implementers & reviewers or applicant in implementers:
             invalid("督办执行人员不能兼任发起人或验收人")
-    return result
 
 
 async def selected_template(db, org, kind, applicant):
