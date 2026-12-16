@@ -45,6 +45,9 @@ type Node = {
   role: string | null;
   mode: Mode;
   quorum: number | null;
+  deputy_id?: number | null;
+  escalation_id?: number | null;
+  min_quantity?: number | null;
   min_cents: number | null;
   max_cents: number | null;
   unit_id: number | null;
@@ -217,6 +220,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
   const [history, setHistory] = useState<FlowVersion[]>([]);
   const [reason, setReason] = useState("");
   const [applicantId, setApplicantId] = useState(people[0]?.id ?? 0);
+  const [quantity, setQuantity] = useState(0);
   const [amountCents, setAmountCents] = useState(0);
   const [preview, setPreview] = useState<unknown[]>([]);
   const [busy, setBusy] = useState(false);
@@ -298,7 +302,7 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
     try {
       const result = await runtime.auth.client.request<{ nodes: unknown[] }>(`${base}/preview`, {
         method: "POST",
-        body: { ...template(), applicant_id: applicantId, amount_cents: amountCents },
+        body: { ...template(), applicant_id: applicantId, amount_cents: amountCents, quantity },
       });
       setPreview(result.nodes ?? []);
       setMessage("试算完成；未创建单据、扣减预算或发送消息");
@@ -641,6 +645,26 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                       }
                     />
                   </label>
+                  {node.action === "approve" && !["project", "report"].includes(kind) && (
+                    <label>固定代理人（单人审批）
+                      <select value={node.deputy_id ?? ""} disabled={readOnly}
+                        onChange={(e) => updateNode(index, { deputy_id: Number(e.target.value) || null })}>
+                        <option value="">不允许委托</option>
+                        {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {node.action !== "cc" && <label>超时升级至管理员
+                    <select value={node.escalation_id ?? ""} disabled={readOnly}
+                      onChange={(e) => updateNode(index, { escalation_id: Number(e.target.value) || null })}>
+                      <option value="">仅提醒经办人</option>
+                      {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </label>}
+                  {kind === "purchase" && node.action === "approve" && <label>采购数量达到
+                    <input type="number" min={1} max={1000000} value={node.min_quantity ?? ""} disabled={readOnly}
+                      onChange={(e) => updateNode(index, { min_quantity: Number(e.target.value) || null })} />
+                  </label>}
                   <label>
                     发起部门条件
                     <select
@@ -762,6 +786,10 @@ export function FlowDesigner({ runtime, units, positions = [], people }: Props) 
                   ))}
                 </select>
               </label>
+              {kind === "purchase" && <label>试算采购数量
+                <input type="number" min={0} max={1000000} value={quantity}
+                  onChange={(e) => { setPreview([]); setQuantity(Number(e.target.value)); }} />
+              </label>}
               <label>
                 试算金额（分）
                 <input

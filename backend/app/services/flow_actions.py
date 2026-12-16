@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from fastapi import HTTPException
-from sqlalchemy import String, cast, select, update, func
+from sqlalchemy import String, cast, select, update, func, or_
 from app.models import (
     OfficeMessage,
     OrganizationMembership,
@@ -280,8 +280,11 @@ async def retire(db, run, t):
         update(OfficeMessage)
         .where(
             OfficeMessage.organization_id == run.organization_id,
-            OfficeMessage.recipient_id == t.member_id,
-            (OfficeMessage.event_key == key) | OfficeMessage.event_key.like(f"due/{t.id}/%"),
+            or_(
+                (OfficeMessage.recipient_id == t.member_id)
+                & ((OfficeMessage.event_key == key) | OfficeMessage.event_key.like(f"due/{t.id}/%")),
+                OfficeMessage.event_key.like(f"escalate/{t.id}/%"),
+            ),
         )
         .values(read_at=func.coalesce(OfficeMessage.read_at, func.now()), superseded_at=func.now())
     )

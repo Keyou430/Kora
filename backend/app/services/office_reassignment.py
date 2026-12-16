@@ -268,6 +268,10 @@ async def replace_task(db, ctx, run, data, cmd, row=None, step=None):
     )
     if not task or data.reviewer_id not in (await options(db, run, task) or []):
         raise HTTPException(409, "节点已变化或办理人不符合模板")
+    return await transfer_task(db, ctx, run, task, data, cmd, row, step)
+
+
+async def transfer_task(db, ctx, run, task, data, cmd, row, step):
     old = task.member_id
     await flow.retire(db, run, task)
     task.state = "reassigned"

@@ -67,6 +67,9 @@ class FlowNode(Input):
     min_cents: int | None = Field(default=None, ge=0, le=2147483647)
     max_cents: int | None = Field(default=None, ge=0, le=2147483647)
     unit_id: PositiveInt | None = None
+    min_quantity: int | None = Field(None, strict=True, ge=1, le=1000000)
+    deputy_id: PositiveInt | None = None
+    escalation_id: PositiveInt | None = None
     hours: int = Field(default=24, ge=1, le=720)
     return_to: str | None = None
 
@@ -116,6 +119,7 @@ class Template(Scope):
 
 
 class Preview(Template):
+    quantity: int = Field(default=0, ge=0, le=1000000)
     applicant_id: PositiveInt
     amount_cents: int = Field(default=0, ge=0)
 

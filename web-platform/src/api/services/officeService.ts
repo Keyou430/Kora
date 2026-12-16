@@ -3,7 +3,29 @@ import type { ApiClient } from "../client";
 import type { OrganizationMembershipListResponse } from "./authService";
 import { appendQuery } from "./serviceUtils";
 
-export type CenterFilters = { number?: string; kind?: string; stage?: string; offset?: number };
+export type MonitoredTask = {
+  id: number; kind: string; request_id: number; name: string; number?: string; version: number;
+  assignee: string; due_at: string; late: boolean; deputy_id?: number; can_delegate: boolean;
+};
+export type Catalog = {
+  items: { id: number; title: string; description: string }[];
+  plans: { id: number; title: string; instructor: string; date: string; capacity: number; available: number }[];
+};
+export type PersonnelRecord = {
+  id: number; name: string; title: string; number: string; status: string;
+  profile?: string; interview_at?: string; interview_location?: string; date?: string;
+  score?: number | null; assessment?: string; checked_in_at?: string; instructor?: string;
+};
+export type StockBatch = {
+  request_id: number; order: string; item: string; unit: string; available: number;
+  received: number; returned: number; threshold: number; low: boolean;
+};
+export type Movement = {
+  id: number; action: string; delta: number; balance: number; reason: string;
+  threshold?: number; at: string; actor_id?: number;
+};
+export type ReportFilters = CenterFilters & { group: string; since?: string; until?: string };
+export type CenterFilters = { linked_to?: number; number?: string; kind?: string; stage?: string; offset?: number };
 export type CenterRow = {
   id: number; number: string; kind: string; stage: string; submitted_at: string | null;
   can_view: boolean; related_id: number | null;
@@ -16,6 +38,7 @@ export type BusinessMetrics = Metric & {
   budget: { total_cents: number; spent_cents: number; reserved_cents: number } | null;
 };
 export type OfficeProposal =
+  | { intent: "clarify"; context_id: string; field: string; summary: string }
   | { intent: "apply"; form: { kind: string; reason: string; fields?: Fields; start_date?: string; end_date?: string; leave_type?: string }; preview_id: string; nodes: string[] }
   | ({ intent: "inbox" } & Inbox)
   | ({ intent: "progress" } & List<CenterRow>);
@@ -138,10 +161,28 @@ export function createOfficeService(client: ApiClient) {
     center: (filters: CenterFilters) => get<List<CenterRow>>(appendQuery("/center", filters)),
     exportCenter: (filters: CenterFilters) =>
       client.request<Blob>(appendQuery("/office/center/export", filters), { responseType: "blob" }),
+    report: (filters: ReportFilters) =>
+      get<Items<{ key: string; count: number }>>(appendQuery("/reports", filters)),
+    exportReport: (filters: ReportFilters) =>
+      client.request<Blob>(appendQuery("/office/reports/export", filters), { responseType: "blob" }),
     metrics: () => get<BusinessMetrics>("/metrics"),
     inventory: () => get<Items<{item: string; unit: string; quantity: number}>>("/inventory"),
+    monitor: (late: boolean, offset: number) =>
+      get<List<MonitoredTask>>(appendQuery("/monitor", { late: String(late), offset })),
+    delegate: (task: MonitoredTask, reason: string) => write("/requests/" + task.request_id + "/delegate",
+      { version: task.version, task_id: task.id, reason }),
+    courses: () => get<Catalog>("/courses"),
+    addCourse: (body: Fields) => write<{ id: number }>("/courses", body),
+    addPlan: (body: Fields) => write<{ id: number }>("/training-plans", body),
+    records: (kind: "candidate" | "training", q: string, offset: number) =>
+      get<List<PersonnelRecord>>(appendQuery("/records/" + kind, { q, offset })),
+    interview: (row: OfficeRequest, at: string, location: string) =>
+      write<{ id: number }>("/requests/" + row.id + "/interview", { version: row.version, at, location }),
+    stock: () => get<Items<StockBatch>>("/stock"),
+    stockHistory: (id: number) => get<Items<Movement>>("/stock/" + id + "/history"),
+    moveStock: (body: Fields) => write<StockBatch>("/stock", body),
     vacancies: () => get<Items<{id: number; label: string}>>("/vacancies"),
-    propose: (text: string) => write<OfficeProposal>("/assistant/preview", { text }),
+    propose: (text: string, context_id?: string) => write<OfficeProposal>("/assistant/preview", { text, context_id }),
     confirmProposal: (preview_id: string) =>
       write<OfficeRequest>("/assistant/confirm", { preview_id, confirmed: true }),
     financeLedger: (offset: number, limit: number) =>

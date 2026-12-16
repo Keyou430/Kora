@@ -83,3 +83,43 @@ class AssetAssignment(OfficeRow, Base):
     request_id: Mapped[int]
     membership_id: Mapped[int]
     returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StockEvent(OfficeRow, Base):
+    """每张验收单为一个批次，库存变化只追加，不改采购原单。"""
+
+    __tablename__ = "office_stock_events"
+    __table_args__ = (
+        link("request_id", "office_requests"), link("actor_id"),
+        CheckConstraint("balance >= 0 AND threshold >= 0 AND returned >= 0"),
+        Index("ix_stock_batch", "organization_id", "request_id", "id"),
+    )
+    request_id: Mapped[int]
+    actor_id: Mapped[int]
+    action: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(300))
+    delta: Mapped[int]
+    balance: Mapped[int]
+    threshold: Mapped[int]
+    returned: Mapped[int]
+
+
+class Course(OfficeRow, Base):
+    __tablename__ = "office_courses"
+    __table_args__ = (UniqueConstraint("organization_id", "id"),
+                      UniqueConstraint("organization_id", "title"), link("author_id"))
+    title: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500))
+    author_id: Mapped[int]
+
+
+class TrainingPlan(OfficeRow, Base):
+    __tablename__ = "office_training_plans"
+    __table_args__ = (link("course_id", "office_courses"), link("author_id"),
+                      UniqueConstraint("organization_id", "course_id", "day"),
+                      CheckConstraint("capacity > 0"))
+    course_id: Mapped[int]
+    author_id: Mapped[int]
+    day: Mapped[str] = mapped_column(String(10))
+    instructor: Mapped[str] = mapped_column(String(80))
+    capacity: Mapped[int]

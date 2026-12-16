@@ -17,7 +17,7 @@ from app.models import (
 from app.schemas.office import RequestView, BusinessInput
 from app.schemas.office_flow import EXTENDED, PERSONNEL
 from app.services.office_personnel import prepare_personnel
-from app.services import office_recruit
+from app.services import office_recruit, office_learning
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
 from app.services.office_flow import chosen, eligible
@@ -315,7 +315,7 @@ async def create_row(db, ctx, data):
 
 
 async def route_for(db, row, business=None):
-    if row.kind == "expense" and business is None:
+    if row.kind in ("expense", "purchase") and business is None:
         business = await db.scalar(
             select(BusinessDetail).filter_by(organization_id=row.organization_id, request_id=row.id)
         )
@@ -325,6 +325,7 @@ async def route_for(db, row, business=None):
         row.kind,
         row.applicant_id,
         business.fields.get("amount_cents", 0) if business else 0,
+        business.fields.get("quantity", 0) if business else 0,
     )
     # 新业务依赖必经的登记或反馈节点，禁止静默回退为旧主管审批。
     if row.kind in {*PERSONNEL, *EXTENDED, "supervision"} and not route:
@@ -360,6 +361,8 @@ async def submit(db, ctx, request_id, data, key):
         await prepare_personnel(db, row, business)
     if row.kind in ("vacancy", "candidate", "onboard"):
         await office_recruit.prepare(db, row, business)
+    if row.kind == "training" and business.fields.get("plan_id"):
+        await office_learning.enroll(db, row, business)
     if row.kind in ("supervision", "training", "care"):
         from datetime import timedelta
         day = business.fields.get("deadline") or business.fields["date"]

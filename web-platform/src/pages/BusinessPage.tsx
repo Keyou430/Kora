@@ -4,6 +4,7 @@ import type { Fields, OfficeRequest, OfficeService } from "../api/services/offic
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
 import { useCommand, useOfficeQuery, states } from "./officeHooks";
 import { Feedback } from "./officeUi";
+import { FlowMonitor } from "./FlowMonitor";
 import { BusinessCenter } from "./BusinessCenter";
 import { CaseRegister } from "./CaseRegister";
 import { FinanceLedger } from "./FinanceLedger";
@@ -80,6 +81,11 @@ export function BusinessForm({
   const cmd = useCommand();
   const query = new URLSearchParams(location.search);
   const fields: Fields = { ...original?.fields };
+  if (kind === "training" && !original && query.has("plan")) {
+    fields.plan_id = Number(query.get("plan"));
+    fields.title = query.get("title") ?? "";
+    fields.date = query.get("date") ?? "";
+  }
   if (kind === "onboard" && !original && query.has("candidate")) {
     fields.candidate_id = Number(query.get("candidate"));
     fields.position_id = Number(query.get("position"));
@@ -95,6 +101,7 @@ export function BusinessForm({
     for (const key of ["asset_id", "position_id", "slots", "quantity", "vacancy_id"]) {
       if (key in input) input[key] = Number(input[key]);
     }
+    if (kind === "training" && fields.plan_id) input.plan_id = fields.plan_id;
     if (kind === "onboard" && fields.candidate_id) input.candidate_id = fields.candidate_id;
     const reason = text(form, "reason");
     void cmd.run(
@@ -113,7 +120,7 @@ export function BusinessForm({
     return (
       <label>
         {label}
-        <input required name={name} type={type} maxLength={200} defaultValue={fields[name] ?? ""} />
+        <input required readOnly={!!fields.plan_id} name={name} type={type} maxLength={200} defaultValue={fields[name] ?? ""} />
       </label>
     );
   }
@@ -211,18 +218,19 @@ export function BusinessForm({
 }
 
 const tabs = {
-  center: "全部单据", recruit: "招聘管理", training: "培训管理", care: "关怀活动", purchase: "采购入库",
+  monitor: "流程监控", center: "全部单据", recruit: "招聘管理", training: "培训管理", care: "关怀活动", purchase: "采购入库",
   attendance: "我的考勤", asset: "资产借还", repair: "报修工单", expense: "费用预算",
   finance: "报销明细", supervision: "督办跟踪", personnel: "人事变动",
 };
 type Tab = keyof typeof tabs;
 export function BusinessPage({ service, admin }: Props) {
   const selected = new URLSearchParams(location.search).get("tab") ?? "";
-  const tab: Tab = Object.hasOwn(tabs, selected) ? (selected as Tab) : "attendance";
+  const tab: Tab = Object.hasOwn(tabs, selected) && (admin || selected !== "monitor") ? (selected as Tab) : "attendance";
   const register = tab === "center" || tab === "recruit" || tab === "training" || tab === "care" || tab === "purchase";
   const createKind = tab === "finance" ? "expense" : tab;
   let content;
-  if (register) content = <BusinessCenter key={tab} group={tab} service={service} admin={admin} />;
+  if (tab === "monitor") content = <FlowMonitor service={service} />;
+  else if (register) content = <BusinessCenter key={tab} group={tab} service={service} admin={admin} />;
   else if (tab === "finance") content = <FinanceLedger service={service} />;
   else if (tab === "supervision" || tab === "personnel")
     content = <CaseRegister service={service} group={tab} key={tab} />;
@@ -231,12 +239,12 @@ export function BusinessPage({ service, admin }: Props) {
     <section className="hx-card">
       <div className="hx-title">
         <h2>业务台账</h2>
-        {!register && createKind !== "personnel" && createKind !== "recruit" && createKind !== "center" && <a className="hx-primary" href={"/office?new=" + createKind}>
+        {!register && createKind !== "monitor" && createKind !== "personnel" && createKind !== "recruit" && createKind !== "center" && <a className="hx-primary" href={"/office?new=" + createKind}>
           ＋ {templates[createKind]}
         </a>}
       </div>
       <div className="hx-tabs hx-register-tabs">
-        {Object.entries(tabs).map(([id, label]) => (
+        {Object.entries(tabs).filter(([id]) => admin || id !== "monitor").map(([id, label]) => (
           <a key={id} href={"/services?tab=" + id} aria-current={tab === id ? "page" : undefined}>
             {label}
           </a>

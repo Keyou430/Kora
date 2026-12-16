@@ -184,7 +184,7 @@ def validate_shape(kind, nodes):
     if path != ["approve"] * approvals + tail:
         invalid("节点顺序与业务必经动作不符")
     if approvals and not any(
-        n.action == "approve" and n.min_cents is None and n.max_cents is None and not n.unit_id
+        n.action == "approve" and n.min_cents is None and n.max_cents is None and not n.unit_id and not n.min_quantity
         for n in nodes
     ):
         invalid("需保留无条件审批路径")
@@ -206,6 +206,21 @@ def validate_shape(kind, nodes):
             invalid("有效人数不足")
 
 
+async def validate_extensions(db, org, kind, node):
+    if node.min_quantity and (kind != "purchase" or node.action != "approve"):
+        invalid("数量条件仅适用于采购审批")
+    if node.escalation_id and not await db.scalar(eligible(org, "org:admin").where(M.id == node.escalation_id)):
+        invalid("超时升级接收人必须是本组织有效管理员")
+    if not node.deputy_id:
+        return
+    if kind in ("project", "report") or node.action != "approve" or node.source == "applicant":
+        invalid("仅办公审批节点允许固定代理人")
+    if node.deputy_id in node.members or not await db.scalar(
+        eligible_for(org, node, kind).where(M.id == node.deputy_id)
+    ):
+        invalid("代理人须与原审批人分开且具备审批资格")
+
+
 async def validate_definition(db, org, data):
     nodes = data.nodes
     validate_shape(data.kind, nodes)
@@ -223,6 +238,7 @@ async def validate_definition(db, org, data):
     ):
         invalid("部门不可用")
     for n in nodes:
+        await validate_extensions(db, org, data.kind, n)
         if n.source in ("manager", "director", "applicant", "department_head"):
             continue
         ids = await candidates(db, org, n, 0, data.kind)
@@ -230,19 +246,21 @@ async def validate_definition(db, org, data):
             invalid(n.name + " 无合格人员或人数不足")
 
 
-async def resolve(db, org, kind, applicant, unit, amount, nodes):
+def matches(node, unit, amount, quantity):
+    return not (
+        (node.unit_id and node.unit_id != unit)
+        or (node.min_cents is not None and amount < node.min_cents)
+        or (node.max_cents is not None and amount > node.max_cents)
+        or (node.min_quantity and quantity < node.min_quantity)
+    )
+
+
+async def resolve(db, org, kind, applicant, unit, amount, nodes, quantity=0):
     if not await db.scalar(eligible(org).where(M.id == applicant)):
         invalid("发起人无效")
     result = []
     for n in nodes:
-        if (
-            n.unit_id
-            and n.unit_id != unit
-            or n.min_cents is not None
-            and amount < n.min_cents
-            or n.max_cents is not None
-            and amount > n.max_cents
-        ):
+        if not matches(n, unit, amount, quantity):
             continue
         ids = await candidates(db, org, n, applicant, kind)
         if len(ids) < (n.quorum or 1):
@@ -255,8 +273,18 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
                 result.append(dict(**n.model_dump(), actors=[mid]))
         else:
             result.append(dict(**n.model_dump(), actors=ids))
+    validate_deputies(applicant, result)
     validate_participants(kind, applicant, result)
     return result
+
+
+def validate_deputies(applicant, nodes):
+    reviewers = {mid for n in nodes if n["action"] == "approve" for mid in n["actors"]}
+    deputies = [n["deputy_id"] for n in nodes if n["deputy_id"]]
+    if len(deputies) != len(set(deputies)) or set(deputies) & (reviewers | {applicant}):
+        invalid("代理人不能兼任本人或其他审批节点")
+    if any(n["deputy_id"] and len(n["actors"]) != 1 for n in nodes):
+        invalid("仅单人审批节点允许委托")
 
 
 def validate_participants(kind, applicant, result):
@@ -288,7 +316,7 @@ async def selected_template(db, org, kind, applicant):
     return t, unit
 
 
-async def chosen(db, org, kind, applicant, amount=0):
+async def chosen(db, org, kind, applicant, amount=0, quantity=0):
     t, unit = await selected_template(db, org, kind, applicant)
     if not t:
         return None
@@ -297,7 +325,7 @@ async def chosen(db, org, kind, applicant, amount=0):
             409, "模板已停用，请联系管理员", headers={"X-Office-Conflict": "configuration"}
         )
     nodes = await resolve(
-        db, org, kind, applicant, unit, amount, [FlowNode.model_validate(n) for n in t.nodes]
+        db, org, kind, applicant, unit, amount, [FlowNode.model_validate(n) for n in t.nodes], quantity
     )
     token = hashlib.sha256(
         json.dumps([t.id, org, applicant, unit, amount, nodes], sort_keys=True).encode()

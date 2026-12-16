@@ -39,6 +39,13 @@ async def messages(db, ctx, offset, limit):
         if run_ids
         else {}
     )
+    def message_href(message):
+        if message.superseded_at or message.event_key.startswith("cc/"):
+            return None
+        if message.event_key.startswith("escalate/"):
+            return "/services?tab=monitor"
+        return links.get(message.flow_run_id)
+
     return dict(
         total=total,
         unread=unread,
@@ -46,9 +53,7 @@ async def messages(db, ctx, offset, limit):
             dict(
                 id=m.id,
                 request_id=m.request_id,
-                href=links.get(m.flow_run_id)
-                if not m.superseded_at and not m.event_key.startswith("cc/")
-                else None,
+                href=message_href(m),
                 summary=(
                     "任务已结束" if m.event_key.startswith(("flow/", "due/")) else "审批已改派"
                 )

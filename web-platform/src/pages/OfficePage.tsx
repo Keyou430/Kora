@@ -1,11 +1,13 @@
 import { FlowProgress } from "./FlowProgress";
 import { submitAfterPreview } from "./flowPreview";
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
 import { BusinessForm, TemplateList } from "./BusinessPage";
 import { isBusiness, labels, displayField, titleOf } from "./businessTypes";
+
+const InterviewSchedule = lazy(async () => ({ default: (await import("./PeopleRecords")).InterviewSchedule }));
 
 type Props = { service: OfficeService; requestId?: number; draftKey?:string };
 const registerTabs: Record<string, string> = {
@@ -152,6 +154,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
         {["repair","asset","finance","attendance","personnel","supervision","training","recruit","purchase","care"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
       </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
+      {interview && can && <Suspense fallback={null}><InterviewSchedule row={r} service={service} reload={reload} /></Suspense>}
       {r.allowed_actions.includes("onboard") && (
         <a className="hx-primary" href={`/office?new=onboard&candidate=${r.id}&position=${r.fields.position_id}`}>办理入职登记</a>
       )}

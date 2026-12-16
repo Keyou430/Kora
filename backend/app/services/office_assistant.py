@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import Field, StrictBool, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.models import OfficeCommand
 from app.schemas.office import BusinessInput, Input, LeaveInput, utc_time
@@ -21,7 +21,15 @@ from app.services.office_inbox import InboxQuery, list_inbox
 from app.services.office_settings import approval_levels
 
 
+DIALOGUE = "agent_dialogue"
+PREVIEW = "agent_preview"
+LIFETIME = timedelta(minutes=10)
+LEAVES = {"年假": "annual", "病假": "sick", "事假": "personal", "调休": "compensatory"}
+MONEY = re.compile(r"\d{1,8}(?:\.\d{1,2})?元?", re.ASCII)
+
+
 class Instruction(Input):
+    context_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     text: str = Field(min_length=1, max_length=500)
 
 
@@ -37,13 +45,67 @@ class Confirmation(Input):
         return value
 
 
-def parse_form(text):
-    text = text.removeprefix("请").removeprefix("帮我").removeprefix("申请").strip()
+def application_text(text):
+    return text.removeprefix("请").removeprefix("帮我").removeprefix("申请").strip()
+
+
+def missing_field(text):
     parts = text.split(maxsplit=3)
-    if len(parts) == 4 and parts[0] in {"年假", "病假", "事假", "调休"}:
-        types = {"年假": "annual", "病假": "sick", "事假": "personal", "调休": "compensatory"}
-        return LeaveInput(leave_type=types[parts[0]], start_date=parts[1], end_date=parts[2], reason=parts[3])
-    if len(parts) == 4 and parts[0] == "报销" and re.fullmatch(r"\d{1,8}(?:\.\d{1,2})?元?", parts[2], re.ASCII):
+    if not parts:
+        raise HTTPException(422, "请填写业务类型")
+    fields = {"报销": ["费用科目", "金额（元）", "事由"], "通用事项": ["类别", "事由"]}
+    if parts[0] in LEAVES:
+        fields[parts[0]] = ["开始日期（YYYY-MM-DD）", "结束日期（YYYY-MM-DD）", "事由"]
+        for day in parts[1:3]:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                raise HTTPException(422, "请按 YYYY-MM-DD 填写日期")
+    if parts[0] == "报销" and len(parts) >= 3 and not MONEY.fullmatch(parts[2]):
+        raise HTTPException(422, "请填写有效金额")
+    prompts = fields.get(parts[0], [])
+    return prompts[len(parts) - 1] if len(parts) <= len(prompts) else None
+
+
+async def cleanup(db, org=None, actor=None):
+    # 已确认记录只含单据编号，须保留以保证重试幂等。仅清除超时且未确认的正文。
+    cmd = OfficeCommand
+    stmt = delete(cmd).where(cmd.action.in_((DIALOGUE, PREVIEW)),
+                             cmd.created_at <= datetime.now(UTC) - LIFETIME,
+                             cmd.result["request_id"].as_integer().is_(None))
+    if org is not None:
+        stmt = stmt.where(cmd.organization_id == org, cmd.actor_id == actor)
+    await db.execute(stmt.execution_options(synchronize_session=False))
+
+
+async def continuation(db, ctx, data):
+    if not data.context_id:
+        return data.text
+    previous = await db.scalar(select(OfficeCommand).filter_by(
+        organization_id=ctx.organization_id, actor_id=ctx.membership.id, action=DIALOGUE,
+        idempotency_key=data.context_id,
+    ).with_for_update())
+    if not previous:
+        raise HTTPException(404, "补充会话不存在或已过期，请重新开始")
+    text = previous.result["text"] + " " + data.text
+    if len(text) > 500:
+        raise HTTPException(422, "申请指令总长不得超过 500 字")
+    # 只有成功的下一轮才提交删除，输入校验失败时仍可在同一轮纠正。
+    await db.delete(previous)
+    return text
+
+
+async def clarify(db, ctx, data, text, field):
+    code = uuid4().hex
+    cmd = await begin(db, ctx, DIALOGUE, None, data, code)
+    cmd.result = {"text": text}
+    await db.commit()
+    return {"intent": "clarify", "field": field, "context_id": code, "summary": text}
+
+
+def parse_form(text):
+    parts = text.split(maxsplit=3)
+    if len(parts) == 4 and parts[0] in LEAVES:
+        return LeaveInput(leave_type=LEAVES[parts[0]], start_date=parts[1], end_date=parts[2], reason=parts[3])
+    if len(parts) == 4 and parts[0] == "报销" and MONEY.fullmatch(parts[2]):
         amount = int(Decimal(parts[2].removesuffix("元")) * 100)
         return BusinessInput(kind="expense", reason=parts[3], fields={
             "category": parts[1], "amount_cents": amount, "purpose": parts[3],
@@ -66,7 +128,8 @@ async def proposal(db, ctx, form):
 
 async def preview(db, ctx, data):
     await tools.require_tool(db, ctx, tools.OFFICE, None)
-    text = data.text
+    await cleanup(db, ctx.organization_id, ctx.membership.id)
+    text = await continuation(db, ctx, data)
     if text in {"我的待办", "查看待办", "我有哪些待办", "待办摘要"}:
         inbox = await list_inbox(db, ctx, InboxQuery(limit=10))
         await db.commit()
@@ -78,13 +141,16 @@ async def preview(db, ctx, data):
         result = await office_center.page(db, ctx, office_center.CenterQuery(number=number))
         await db.commit()
         return {"intent": "progress", **result}
+    text = application_text(text)
+    if field := missing_field(text):
+        return await clarify(db, ctx, data, text, field)
     try:
         form = parse_form(text)
     except ValidationError as exc:
         raise HTTPException(422, "请核对日期、事由或金额") from exc
     token, nodes, chain = await proposal(db, ctx, form)
     code = uuid4().hex
-    cmd = await begin(db, ctx, "agent_preview", None, data, code)
+    cmd = await begin(db, ctx, PREVIEW, None, data, code)
     saved = form.model_dump(mode="json")
     cmd.result = {"form": saved, "route_token": token, "chain": chain}
     await db.commit()
@@ -94,7 +160,7 @@ async def preview(db, ctx, data):
 async def confirm(db, ctx, data):
     await tools.require_tool(db, ctx, tools.OFFICE, None)
     cmd = await db.scalar(select(OfficeCommand).filter_by(
-        organization_id=ctx.organization_id, actor_id=ctx.membership.id, action="agent_preview",
+        organization_id=ctx.organization_id, actor_id=ctx.membership.id, action=PREVIEW,
         idempotency_key=data.preview_id,
     ).with_for_update())
     if not cmd:
@@ -105,7 +171,7 @@ async def confirm(db, ctx, data):
         result = (await office_requests.views(db, ctx, [row]))[0]
         await db.commit()
         return result
-    if datetime.now(UTC) - utc_time(cmd.created_at) >= timedelta(minutes=10):
+    if datetime.now(UTC) - utc_time(cmd.created_at) >= LIFETIME:
         raise HTTPException(409, "预览已过期，请重新核对")
     model = LeaveInput if saved["form"]["kind"] == "leave" else BusinessInput
     form = model.model_validate(saved["form"])

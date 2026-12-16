@@ -53,7 +53,7 @@ async def preview(data: Preview, db: DbSession, context: TemplateManager):
         flows.invalid("发起人不属于模板部门")
     return {
         "nodes": await flows.resolve(
-            db, org, data.kind, data.applicant_id, unit, data.amount_cents, data.nodes
+            db, org, data.kind, data.applicant_id, unit, data.amount_cents, data.nodes, data.quantity
         )
     }
 

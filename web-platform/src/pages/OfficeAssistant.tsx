@@ -4,10 +4,11 @@ import { CenterRows } from "./BusinessCenter";
 import { displayField, labels, titleOf } from "./businessTypes";
 import { useCommand } from "./officeHooks";
 
-const examples = ["我的待办", "查询进度 HX", "帮我申请通用事项 办公用品 领用打印纸", "申请报销 交通 52.50元 客户拜访"];
+const examples = ["申请报销", "申请年假", "我的待办", "查询进度 HX", "帮我申请通用事项 办公用品 领用打印纸", "申请报销 交通 52.50元 客户拜访"];
 const leaveLabels: Record<string, string> = { annual: "年假", sick: "病假", personal: "事假", compensatory: "调休" };
 
 function Preview({ result }: Readonly<{ result: OfficeProposal }>) {
+  if (result.intent === "clarify") return <p role="status">已填写　{result.summary}。请补充{result.field}。</p>;
   if (result.intent === "progress") return <CenterRows rows={result.items} />;
   if (result.intent === "inbox") return <>
     <h3>待办共 {result.total} 项</h3>
@@ -37,10 +38,12 @@ export function OfficeAssistant({ service }: Readonly<{ service: OfficeService }
     setResult(undefined);
     setSubmitted(undefined);
   }
+  const context = result?.intent === "clarify" ? result.context_id : undefined;
   async function query() {
-    setResult(undefined);
     setSubmitted(undefined);
-    setResult(await service.propose(text.trim()));
+    const next = await service.propose(text.trim(), context);
+    setResult(next);
+    if (next.intent === "clarify") setText("");
   }
   async function submit() {
     if (result?.intent !== "apply") return;
@@ -56,9 +59,10 @@ export function OfficeAssistant({ service }: Readonly<{ service: OfficeService }
     </div>
     <label><span>办理指令</span>
       <textarea value={text} maxLength={500} disabled={command.pending}
-        onChange={(e) => edit(e.target.value)} placeholder="申请年假 2027-05-06 2027-05-07 探亲" />
+        onChange={(e) => context ? setText(e.target.value) : edit(e.target.value)} placeholder="申请年假 2027-05-06 2027-05-07 探亲" />
     </label>
-    <button disabled={!text.trim() || command.pending} onClick={() => void command.run(query)}>查询或预览</button>
+    <button disabled={!text.trim() || command.pending} onClick={() => void command.run(query)}>{context ? "补充信息" : "查询或预览"}</button>
+    {context && <button disabled={command.pending} onClick={() => edit("")}>重新开始</button>}
     {command.error && <p role="alert">{command.error}</p>}
     {result && <Preview result={result} />}
     {result?.intent === "apply" && <div className="hx-actions">

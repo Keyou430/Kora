@@ -53,6 +53,8 @@ async def finish(db, ctx, cmd, result, details=None):
         ctx.membership,
         action="office." + cmd.action,
         resource_type={
+            "course": "course",
+            "training_plan": "training_plan",
             "flow_reassign": "flow_run",
             "project_handover": "work_item",
             "read": "office_message",

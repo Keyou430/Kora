@@ -290,3 +290,15 @@ async def test_concurrent_onboarding_uses_offer_once(scale_team):
     assert sorted(res.status_code for res in attempts) == [200, 409]
     assert (await team.api(0, "/center?kind=onboard&stage=processing"))["total"] == 1
     assert "onboard" not in (await team.api(0, path))["allowed_actions"]
+
+
+async def test_stock_race_cannot_overdraw(scale_team):
+    from test_office_p2 import test_purchase_stock_only_after_receipt as buy
+
+    team = scale_team
+    await buy(team)
+    batch = (await team.api(4, "/stock"))["items"][0]
+    body = dict(request_id=batch["request_id"], action="issue", quantity=6, reason="领用")
+    attempts = await asyncio.gather(*(team.api(4, "/stock", body, expect=None) for _ in range(2)))
+    assert sorted(res.status_code for res in attempts) == [200, 409]
+    assert (await team.api(4, "/stock"))["items"][0]["available"] == 2

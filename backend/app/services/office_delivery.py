@@ -44,6 +44,10 @@ def enqueue(db, org, member, request_id, key):
 
 
 async def remind_due(db, limit=100):
+    from app.services.office_assistant import cleanup
+    from app.services.office_monitor import escalate
+
+    await cleanup(db)
     now = datetime.now(UTC)
     cutoff = now - timedelta(hours=get_settings().office_reminder_hours)
     s, r = ApprovalStep, OfficeRequest
@@ -133,6 +137,7 @@ async def remind_due(db, limit=100):
         )
         if task.member_id not in valid:
             continue
+        await escalate(db, run, task, day)
         key = f"due/{task.id}/{day}"
         db.add(
             OfficeMessage(

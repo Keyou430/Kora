@@ -80,3 +80,42 @@ it("accepts a score of zero and blocks out-of-range assessments", async () => {
   fireEvent.click(submit);
   await waitFor(() => expect(execute).toHaveBeenCalledWith("complete", "需要补考", undefined, { score: 0 }));
 });
+
+it("continues a partial instruction with the server context", async () => {
+  const propose = vi.fn()
+    .mockResolvedValueOnce({ intent: "clarify", field: "费用科目", summary: "报销", context_id: "dialog" })
+    .mockResolvedValueOnce({ intent: "clarify", field: "金额", summary: "报销 交通", context_id: "next" });
+  render(<OfficeAssistant service={{ propose } as unknown as OfficeService} />);
+  fireEvent.click(screen.getByText("申请报销"));
+  fireEvent.click(screen.getByText("查询或预览"));
+  await screen.findByText(/请补充费用科目/);
+  fireEvent.change(screen.getByLabelText("办理指令"), { target: { value: "交通" } });
+  fireEvent.click(screen.getByText("补充信息"));
+  await screen.findByText(/请补充金额/);
+  expect(propose).toHaveBeenLastCalledWith("交通", "dialog");
+  fireEvent.click(screen.getByText("重新开始"));
+  expect(screen.queryByText("补充信息")).toBeNull();
+});
+
+it("uses the center filters to aggregate visible requests", async () => {
+  history.replaceState(null, "", "/services?tab=center&linked=22");
+  const report = vi.fn().mockResolvedValue({ items: [{ key: "training", count: 5 }] });
+  const center = vi.fn().mockResolvedValue({ total: 0, items: [] });
+  render(<BusinessPage service={{ center, report } as unknown as OfficeService} />);
+  fireEvent.click(screen.getByText("自定义报表"));
+  expect(await screen.findByText("5 单")).toBeInTheDocument();
+  expect(report).toHaveBeenCalledWith(expect.objectContaining({ linked_to: 22, group: "kind" }));
+});
+
+it("limits delegation to the configured task and captures the reason", async () => {
+  history.replaceState(null, "", "/services?tab=monitor");
+  const task = { id: 6, name: "审批", number: "HX8", kind: "leave", can_delegate: true, deputy_id: 4 };
+  const monitor = vi.fn().mockResolvedValue({ items: [task], total: 1 });
+  const delegate = vi.fn().mockResolvedValue({});
+  render(<BusinessPage admin service={{ monitor, delegate } as unknown as OfficeService} />);
+  fireEvent.click(await screen.findByText(/委托给模板代理人/));
+  expect(screen.getByText("确认委托")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("委托原因"), { target: { value: "出差" } });
+  fireEvent.click(screen.getByText("确认委托"));
+  await waitFor(() => expect(delegate).toHaveBeenCalledWith(task, "出差"));
+});

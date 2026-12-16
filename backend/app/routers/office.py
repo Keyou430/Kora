@@ -16,7 +16,8 @@ from app.schemas.office import (
 )
 from app.services.flow_actions import office_ids
 from app.services import office_requests as requests
-from app.services import office_fulfillment, office_metrics, office_recruit
+from app.services import office_learning, office_people, office_monitor
+from app.services import office_fulfillment, office_metrics, office_recruit, office_stock
 from app.services import office_assistant, office_center, office_decisions, office_messages
 from app.schemas.office_flow import Submit, TaskAction
 from app.schemas.office import DecisionInput, ReassignInput
@@ -27,6 +28,7 @@ router = APIRouter(
     prefix="/api/office", tags=["Office"], dependencies=[Depends(require_internal_member)]
 )
 DB = Annotated[AsyncSession, Depends(get_db)]
+OrgAdmin = Annotated[OrganizationContext, Depends(require_permission("org:admin"))]
 Apply = Annotated[OrganizationContext, Depends(require_permission("office:apply"))]
 Key = Annotated[
     str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
@@ -75,8 +77,8 @@ async def listing(
     db: DB,
     ctx: Apply,
     scope: Literal["mine", "handled", "exceptions"] = "mine",
-    offset: int = Query(0, ge=0),
-    limit: int = Query(30, ge=1, le=100),
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
     if scope == "exceptions":
         if not has_permission(ctx.membership, "office:reassign"):
@@ -136,7 +138,8 @@ async def decide(request_id: int, data: DecisionInput, db: DB, ctx: Review, key:
 
 @router.get("/messages")
 async def messages(
-    db: DB, ctx: Apply, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)
+    db: DB, ctx: Apply, offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
     return await office_messages.messages(db, ctx, offset, limit)
 
@@ -201,10 +204,72 @@ async def vacancies(db: DB, ctx: Apply):
 
 
 @router.get("/inventory")
-async def inventory(db: DB, ctx: Annotated[OrganizationContext, Depends(require_permission("org:admin"))]):
+async def inventory(db: DB, ctx: OrgAdmin):
     return await office_fulfillment.inventory(db, ctx.organization_id)
 
 
 @router.get("/metrics")
 async def metrics(db: DB, ctx: Apply):
     return await office_metrics.metrics(db, ctx)
+
+
+@router.get("/stock")
+async def stock(db: DB, ctx: OrgAdmin):
+    return await office_stock.batches(db, ctx.organization_id)
+
+
+@router.get("/stock/{request_id}/history")
+async def stock_history(request_id: int, db: DB, ctx: OrgAdmin):
+    return await office_stock.history(db, ctx.organization_id, request_id)
+
+
+@router.post("/stock")
+async def stock_event(data: office_stock.Movement, db: DB, ctx: OrgAdmin, key: Key):
+    return await office_stock.record(db, ctx, data, key)
+
+
+@router.get("/courses")
+async def courses(db: DB, ctx: Apply):
+    return await office_learning.catalog(db, ctx.organization_id)
+
+
+@router.post("/courses")
+async def new_course(data: office_learning.CourseInput, db: DB, ctx: OrgAdmin, key: Key):
+    return await office_learning.create(db, ctx, data, key)
+
+
+@router.post("/training-plans")
+async def new_plan(data: office_learning.PlanInput, db: DB, ctx: OrgAdmin, key: Key):
+    return await office_learning.create(db, ctx, data, key)
+
+
+@router.get("/records/{kind}")
+async def records(kind: Literal["training", "candidate"], db: DB, ctx: Apply,
+                  q: Annotated[str, Query(max_length=80)] = "",
+                  offset: Annotated[int, Query(ge=0)] = 0):
+    return await office_people.records(db, ctx, kind, q, offset)
+
+
+@router.post("/requests/{request_id}/interview")
+async def interview(request_id: int, data: office_people.Interview, db: DB, ctx: Review, key: Key):
+    return await office_people.schedule(db, ctx, request_id, data, key)
+
+
+@router.get("/monitor")
+async def monitor(db: DB, ctx: OrgAdmin, late: bool = False, offset: Annotated[int, Query(ge=0)] = 0):
+    return await office_monitor.page(db, ctx, late, offset)
+
+
+@router.post("/requests/{request_id}/delegate")
+async def delegate(request_id: int, data: office_monitor.Delegation, db: DB, ctx: OrgAdmin, key: Key):
+    return await office_monitor.delegate(db, ctx, request_id, data, key)
+
+
+@router.get("/reports")
+async def report(db: DB, ctx: Apply, filters: Annotated[office_center.ReportQuery, Query()]):
+    return await office_center.report(db, ctx, filters)
+
+
+@router.get("/reports/export")
+async def export_report(db: DB, ctx: Apply, filters: Annotated[office_center.ReportQuery, Query()]):
+    return await office_center.report(db, ctx, filters, export=True)

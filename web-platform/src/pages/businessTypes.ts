@@ -41,7 +41,7 @@ export const ticketStates: Record<string, string> = {
   rated: "已评价",
 };
 export const labels: Record<string, string> = {
-  title: "事项名称",
+  title: "事项名称", instructor: "培训讲师", interview_at: "面试时间", interview_location: "面试地点",
   slots: "招聘人数", profile: "应聘简介", vacancy_id: "招聘需求编号", candidate_id: "录用记录",
   checked_in_at: "签到时间", score: "考核成绩", assessment: "考核评价",
   item: "采购物品", quantity: "采购数量", unit: "计量单位", supplier: "询价供应商",

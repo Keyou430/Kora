@@ -54,7 +54,7 @@ class BusinessInput(Input):
             "onboard": {"position_id", "candidate_id"},
             "vacancy": {"position_id", "slots"},
             "candidate": {"vacancy_id", "profile"},
-            "training": {"title", "date"},
+            "training": {"title", "date", "plan_id"},
             "care": {"title", "date"},
             "purchase": {"item", "quantity", "unit"},
             "regularize": {"summary"},
@@ -68,10 +68,10 @@ class BusinessInput(Input):
             "expense": {"category", "amount_cents", "purpose"},
             "asset": {"asset_id"},
         }[self.kind]
-        if f.keys() - keys or keys - {"purpose", "candidate_id"} - f.keys():
+        if f.keys() - keys or keys - {"purpose", "candidate_id", "plan_id"} - f.keys():
             raise ValueError("申请字段与模板不符")
         for key, value in f.items():
-            if key in ("asset_id", "amount_cents", "position_id", "candidate_id", "vacancy_id", "slots", "quantity"):
+            if key in ("asset_id", "amount_cents", "position_id", "candidate_id", "vacancy_id", "slots", "quantity", "plan_id"):
                 if type(value) is not int or not 1 <= value <= 2147483647:
                     raise ValueError("金额、岗位或资产编号无效")
             elif (
