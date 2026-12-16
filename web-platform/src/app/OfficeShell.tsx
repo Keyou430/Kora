@@ -5,6 +5,7 @@ import { OfficePage } from "../pages/OfficePage";
 import { ReportReviewPage } from "../pages/PipelinePage";
 import { InboxPage } from "../pages/InboxPage";
 import { MessagesPage } from "../pages/MessagesPage";
+import { ChatPage } from "../pages/ChatPage";
 import { PortalPage } from "../pages/PortalPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
 import { Brand } from "../pages/OfficeArt";
@@ -97,12 +98,17 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
     ...(canOpenSystems ? ["systems"] : []),
     ...(role === "admin" || role === "org_admin" ? ["access"] : []),
   ];
-  const allowed = user.member_type === "internal" && (user.permissions.includes("office:apply") || specialLinks.length > 0);
+  const officeAllowed = user.member_type === "internal" && (user.permissions.includes("office:apply") || specialLinks.length > 0);
+  // 会话只要求聊天授权，不为仅有聊天权限的成员加载办公搜索和待办。
+  const allowed = officeAllowed || (route === "chat" && user.permissions.includes("chat:use"));
   const admin = user.permissions.includes("office:reassign");
   const draftKey="kora:draft:"+org+":"+user.membership_id;
-  const links = ["portal","inbox","office","messages","services","projects","calendar","library","assistant","insights","organization"]
+  const navigation = officeAllowed
+    ? ["portal","inbox","office","messages","services","projects","calendar","library","assistant","chat","insights","organization"]
+    : ["chat"];
+  const links = navigation
     .flatMap(id=>appRoutes.filter(r=>r.id===id&&r.permissions.every(p=>user.permissions.includes(p))))
-    .concat(specialLinks.flatMap(id=>appRoutes.filter(r=>r.id===id)));
+    .concat(officeAllowed ? specialLinks.flatMap(id=>appRoutes.filter(r=>r.id===id)) : []);
   const canOpen=links.some(item=>item.id===route);
   return (
     <div className="hx hx-workspace">
@@ -126,7 +132,7 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
             </option>
           ))}
         </select>
-        {allowed&&!cmd.pending&&<SearchBox service={service}/>}
+        {officeAllowed&&!cmd.pending&&<SearchBox service={service}/>}
         <b>{user.username}</b>
         <button disabled={cmd.pending} onClick={() => cmd.run(async() => {sessionStorage.removeItem(draftKey);await auth.store.logout()})}>
           退出
@@ -156,6 +162,10 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           </nav>
           <div className="hx-content">
           {!canOpen?<p role="alert">当前身份没有此应用的访问权限</p>:<>
+          {route === "chat" && (
+            <ChatPage cache={auth.cache} organizationId={org} pipeline={services.pipeline}
+              service={services.chat} stream={services.chatStream} />
+          )}
           {route==="services"&&<BusinessPage service={service} admin={admin}/>}
           {route==="insights"&&<InsightsPage service={service}/>}
           {(route==="projects"||route==="calendar"||route==="library"||route==="assistant")&&<WorkspaceTools key={route} runtime={runtime} user={user} section={route}/>}
@@ -210,6 +220,7 @@ function NavIcon({id}:{id:string}){
     projects:"M3 6h7l2 2h9v12H3zM7 14h10",
     calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h3",
     library:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    chat:"M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
     assistant:"M10 3l2.2 6.8L19 12l-6.8 2.2L10 21l-2.2-6.8L1 12l6.8-2.2zM19 2v6M16 5h6",
     systems:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7M17.5 14v7",
     access:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6",

@@ -1024,6 +1024,12 @@ async def check_message_tools(db, context, session, payload, command):
 @router.post(
     "/{session_id}/messages",
     summary="Send one new message and stream Hermes-compatible events",
+    responses={
+        403: {"description": "当前账号无权使用该工具或系统"},
+        404: {"description": "会话或系统不存在"},
+        409: {"description": "会话已有运行或知识依据已失效"},
+        422: {"description": "消息、工作台指令或引用范围不合法"},
+    },
     description=(
         "The request contains only the new message. The configured compatibility provider or private "
         "Hermes adapter owns session history through its stateful response and run-event APIs."

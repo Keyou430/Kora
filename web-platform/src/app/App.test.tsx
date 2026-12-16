@@ -309,6 +309,28 @@ describe("React app shell", () => {
     expect(screen.queryByRole("button",{name:"保存角色权限"})).not.toBeInTheDocument();
   });
 
+  it("shows the authenticated chat identity without granting office access", async () => {
+    const runtime = createRuntime();
+    runtime.services.office = {
+      organizations: vi.fn(async () => ({ items: [] })),
+    } as unknown as OfficeService;
+    const listSessions = vi.fn(async () => ({ items: [] }));
+    runtime.services.chat = { listSessions } as unknown as typeof runtime.services.chat;
+    const state = {
+      ...runtime.auth.store.getState(),
+      user: {
+        username: "only-chat", role: "user", membership_id: 7,
+        organization_id: 7, member_type: "internal", permissions: ["chat:use"],
+      } as never,
+    };
+    runtime.auth.store = { ...runtime.auth.store, getState: () => state };
+    render(<App pathname="/chat" runtime={runtime} />);
+    expect(screen.getByText("only-chat")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "会话" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "待办中心" })).toBeNull();
+    await waitFor(() => expect(listSessions).toHaveBeenCalledOnce());
+  });
+
   it("renders the users route as a React page", async () => {
     render(<App pathname="/users" runtime={createRuntime()} />);
 

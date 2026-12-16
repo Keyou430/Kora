@@ -110,7 +110,8 @@ async def test_local_agent_command_is_scoped_audited_and_rechecked(team, client)
     prompt = {"content": "/工作台 crm"}
     result = await client.post(path, headers=headers, json=prompt)
     assert result.status_code == 200, result.text
-    assert "同步记录 1" in result.text and "项目 1" in result.text
+    assert "同步记录 1" in result.text
+    assert "项目 1" in result.text
     assert "商机" not in result.text
     assert (await client.post(path, headers=team.headers[1], json=prompt)).status_code == 404
     await revoke(client, team, "projects:read")

@@ -56,9 +56,9 @@ export function ConnectorPanel({ code, name, service, onSynced }: Readonly<Props
     try {
       await service.syncConnector(code, preview.data);
       onSynced();
-    } catch (failure) {
+    } catch (error_) {
       setPreview(null);
-      if (errorStatus(failure) === 409) {
+      if (errorStatus(error_) === 409) {
         await loadStatus();
         setError("版本冲突，请核对当前版本并重新预览。");
       } else {
@@ -78,7 +78,7 @@ export function ConnectorPanel({ code, name, service, onSynced }: Readonly<Props
         <>
           <p>{name} · 当前版本 {current.version} · 已同步 {current.count} 条</p>
           <label>
-            全量快照 JSON
+            <span>全量快照 JSON</span>
             <textarea value={text} disabled={busy} maxLength={600000}
               placeholder="粘贴包含 version、identities、records 的完整快照，最多 500 条。"
               onChange={(event) => {
