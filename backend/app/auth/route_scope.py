@@ -241,6 +241,8 @@ GET /api/systems/manage
 PUT /api/systems/{code}
 POST /api/systems/{code}/open
 GET /api/systems/{code}/workspace
+PUT /api/systems/{code}/connector
+GET /api/systems/{code}/connector
 """.splitlines())
 
 PROTECTED = IDENTITY | PERSONAL | MEMBER | WORKFLOW | SHARED

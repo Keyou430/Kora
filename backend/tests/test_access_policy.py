@@ -147,7 +147,15 @@ def test_upgrade_and_downgrade_do_not_discard_organization_policies(tmp_path, mo
     db_path = tmp_path / "isolated.sqlite"
     monkeypatch.setattr(get_settings(), "database_url", "sqlite+aiosqlite:///" + db_path.as_posix())
     cfg = Config("alembic.ini")
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "20261216_0034")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("INSERT INTO connector_states VALUES (?, ?, ?, ?)", (9, "oa", 1, "a" * 64))
+    with pytest.raises(RuntimeError, match="请先迁出同步状态"):
+        command.downgrade(cfg, "20261215_0033")
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("SELECT version FROM connector_states").fetchall() == [(1,)]
+        conn.execute("DELETE FROM connector_states WHERE organization_id = ?", (9,))
+    command.downgrade(cfg, "20261215_0033")
     with sqlite3.connect(db_path) as conn:
         conn.execute("INSERT INTO system_settings VALUES (?, ?, ?)", (9, "oa", False))
     with pytest.raises(RuntimeError, match="禁止直接降级"):

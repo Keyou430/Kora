@@ -1,4 +1,5 @@
 from app.models.access import AccessGrant, AccessPolicy, SystemSetting
+from app.models.connector import ConnectorRecord, ConnectorState
 from app.models.entities import (
     AuditEvent,
     ChannelIdentity,
@@ -71,6 +72,8 @@ __all__ = [
     "AccessGrant",
     "AccessPolicy",
     "SystemSetting",
+    "ConnectorState",
+    "ConnectorRecord",
     "AuditEvent",
     "ChannelIdentity",
     "ChatSession",

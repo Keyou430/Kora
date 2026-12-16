@@ -44,3 +44,9 @@
 .systems-card { display: flex; flex-direction: column; gap: 10px; }
 .systems-card .systems-actions { margin-top: auto; }
 .systems-card h2, .systems-card p { margin: 0; }
+
+.systems-connector { margin: 0 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.systems-connector summary { cursor: pointer; font-weight: 600; }
+.systems-connector textarea { display: block; box-sizing: border-box; width: 100%; min-height: 126px; margin: 8px 0 12px; padding: 10px; font: 13px/1.6 monospace; border: 1px solid var(--line-strong); border-radius: 8px; resize: vertical; }
+.systems-workspace-list li span { max-width: 12em; overflow-wrap: anywhere; }
+.systems-workspace-list li p { overflow-wrap: anywhere; }

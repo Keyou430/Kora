@@ -5,7 +5,6 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -23,7 +22,7 @@ from app.models import (
     RolePermission,
     User,
 )
-from app.schemas.chat import LinkPreviewRequest, MessageCreate
+from app.schemas.chat import MessageCreate
 from app.schemas.knowledge import KnowledgeCitation
 from app.schemas.knowledge import KnowledgeRetrieveResponse
 from app.services.chat_context import build_chat_context, resolve_knowledge_scope
@@ -830,6 +829,7 @@ async def test_feishu_link_without_configured_reader_never_falls_back_to_public_
 
 @pytest.mark.asyncio
 async def test_feishu_link_preview_never_uses_public_fetch_without_reader(
+    client, admin_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = Settings(feishu_read_configured=False)
@@ -840,13 +840,12 @@ async def test_feishu_link_preview_never_uses_public_fetch_without_reader(
     monkeypatch.setattr(chat_router, "get_settings", lambda: settings)
     monkeypatch.setattr(chat_router, "fetch_public_collaboration_link", unexpected_public_fetch)
 
-    with pytest.raises(HTTPException, match="feishu_reader_not_configured") as error:
-        await chat_router.preview_link(
-            LinkPreviewRequest(url="https://example.feishu.cn/docx/doxcn123"),
-            SimpleNamespace(organization_id=1),
-        )
-
-    assert error.value.status_code == 422
+    response = await client.post(
+        "/api/chat/link-preview", headers=admin_headers,
+        json={"url": "https://example.feishu.cn/docx/doxcn123"},
+    )
+    assert response.status_code == 422
+    assert "feishu_reader_not_configured" in response.json()["error"]["message"]
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@ import type {
   SystemsAccessService,
 } from "../api/services/systemsAccessService";
 import { errorStatus } from "./pageUtils";
+import { ConnectorPanel } from "./ConnectorPanel";
 import "./SystemsAccessPage.css";
 
 type Props = {
@@ -24,7 +25,12 @@ type WorkspaceItem = {
   description: string;
 };
 
-export function SystemsAccessPage({
+export function SystemsAccessPage(props: Readonly<Props>) {
+  // 切换组织立即销毁旧工作台与待提交快照，避免旧请求回写其他组织的页面。
+  return <OrganizationWorkspace key={props.organizationId} {...props} />;
+}
+
+function OrganizationWorkspace({
   service,
   organizationId,
   role,
@@ -35,6 +41,7 @@ export function SystemsAccessPage({
   const [matrix, setMatrix] = useState<AccessMatrix | null>(null);
   const [workspace, setWorkspace] = useState<{
     name: string;
+    code: string;
     data: SystemWorkspace;
   } | null>(null);
   const [workspaceQuery, setWorkspaceQuery] = useState("");
@@ -59,7 +66,7 @@ export function SystemsAccessPage({
     if (item) {
       await service.openSystem(item.code);
       const data = await service.getSystemWorkspace(item.code);
-      setWorkspace({ name: item.name, data });
+      setWorkspace({ name: item.name, code: item.code, data });
     }
   }, [canManageSystems, service]);
 
@@ -108,7 +115,7 @@ export function SystemsAccessPage({
       const opened = await service.openSystem(item.code);
       window.history.replaceState({}, "", opened.path);
       const data = await service.getSystemWorkspace(item.code);
-      setWorkspace({ name: item.name, data });
+      setWorkspace({ name: item.name, code: item.code, data });
       window.requestAnimationFrame(() =>
         document.querySelector(".systems-workspace")?.scrollIntoView?.({ block: "start" }),
       );
@@ -220,6 +227,8 @@ export function SystemsAccessPage({
 
       {section === "systems" && !loading && !error && (
         <SystemsSection
+          service={service}
+          onSynced={() => void load()}
           systems={systems}
           canManage={canManageSystems}
           busy={busy}
@@ -250,6 +259,8 @@ export function SystemsAccessPage({
 }
 
 function SystemsSection({
+  service,
+  onSynced,
   systems,
   canManage,
   busy,
@@ -259,10 +270,12 @@ function SystemsSection({
   onToggle,
   onQueryChange,
 }: Readonly<{
+  service: SystemsAccessService;
+  onSynced: () => void;
   systems: SystemItem[];
   canManage: boolean;
   busy: string;
-  workspace: { name: string; data: SystemWorkspace } | null;
+  workspace: { name: string; code: string; data: SystemWorkspace } | null;
   workspaceQuery: string;
   onOpen: (item: SystemItem) => void;
   onToggle: (item: SystemItem) => void;
@@ -275,7 +288,7 @@ function SystemsSection({
   return (
     <>
       <p className="systems-scope-note">
-        按业务领域查找已授权的工作项、项目和知识资料，也可直接办理。本页不连接外部 CRM、ERP。
+        查看已授权的工作项、项目、知识和同步记录。同步记录来自管理员导入的快照。
       </p>
       {workspace && (
         <WorkspacePanel
@@ -283,6 +296,10 @@ function SystemsSection({
           query={workspaceQuery}
           onQueryChange={onQueryChange}
         />
+      )}
+      {canManage && workspace && (
+        <ConnectorPanel key={workspace.code} service={service} code={workspace.code}
+          name={workspace.name} onSynced={onSynced} />
       )}
       <section className="systems-grid" aria-label="子系统列表">
         {systems.map((item) => (
@@ -331,10 +348,16 @@ function WorkspacePanel({
   query,
   onQueryChange,
 }: Readonly<{
-  workspace: { name: string; data: SystemWorkspace };
+  workspace: { name: string; code: string; data: SystemWorkspace };
   query: string;
   onQueryChange: (value: string) => void;
 }>) {
+  const records = (workspace.data.records ?? []).map((item) => ({
+    key: item.external_id,
+    title: item.title,
+    meta: item.status,
+    description: item.external_id,
+  }));
   const workItems: WorkspaceItem[] = workspace.data.work_items.map((item) => ({
     key: String(item.id),
     title: item.title,
@@ -366,6 +389,7 @@ function WorkspacePanel({
       aria-label={`${workspace.name}只读工作台`}
     >
       <h2>{workspace.name} · 只读工作台</h2>
+      <p>在对话中输入 <code>/工作台 {workspace.code}</code> 可查看当前可见的记录数量。</p>
       {actions.length > 0 && (
         <nav className="systems-workspace-actions" aria-label="快速办理">
           {actions.map((action) => (
@@ -384,6 +408,7 @@ function WorkspacePanel({
           placeholder="搜索标题、状态或说明"
         />
       </label>
+      <WorkspaceList title="同步记录" items={records} filter={query} />
       <WorkspaceList title="工作项" items={workItems} filter={query} />
       <WorkspaceList title="项目" items={projects} filter={query} />
       <WorkspaceList title="知识条目" items={knowledge} filter={query} />

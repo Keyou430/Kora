@@ -12,6 +12,8 @@ describe("systems access service", () => {
     await service.openSystem("sales/team");
     await service.getSystemWorkspace("sales/team");
     await service.updateSystem("sales/team", false);
+    await service.getConnector("sales/team");
+    await service.syncConnector("sales/team", { version: 2 });
     await service.getAccessMatrix();
     await service.updateRole("organization admin", {
       permissions: ["projects:read"],
@@ -25,6 +27,8 @@ describe("systems access service", () => {
       ["/systems/sales%2Fteam/open", { method: "POST" }],
       ["/systems/sales%2Fteam/workspace"],
       ["/systems/sales%2Fteam", { method: "PUT", body: { enabled: false } }],
+      ["/systems/sales%2Fteam/connector"],
+      ["/systems/sales%2Fteam/connector", { method: "PUT", body: { version: 2 } }],
       ["/access/matrix"],
       [
         "/access/matrix/organization%20admin",

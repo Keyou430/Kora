@@ -41,7 +41,10 @@ function createService(
       enabled: true,
       description: "组织知识",
     })),
+    getConnector: vi.fn(async () => ({ version: 1, count: 6 })),
+    syncConnector: vi.fn(async () => ({ version: 2, count: 1, replayed: false })),
     getSystemWorkspace: vi.fn(async () => ({
+      records: [{ external_id: "R-5", title: "客户续签", status: "待确认" }],
       work_items: [
         { id: 1, title: "采购方案", status: "进行中", description: "方案评审" },
       ],
@@ -155,11 +158,12 @@ describe("SystemsAccessPage", () => {
     expect(screen.queryByRole("link", { name: "协议跳转" })).toBeNull();
     expect(service.openSystem).toHaveBeenCalledWith("docs");
     expect(service.getSystemWorkspace).toHaveBeenCalledWith("docs");
-    expect(screen.getByText(/不连接外部 CRM、ERP/)).toBeInTheDocument();
+    expect(screen.getByText("客户续签")).toBeInTheDocument();
+    expect(screen.queryByText("管理同步")).not.toBeInTheDocument();
 
     await userEvent.type(screen.getByRole("searchbox"), "采购");
     expect(screen.queryByText("数字化升级")).not.toBeInTheDocument();
-    expect(screen.getAllByText("没有匹配的内容")).toHaveLength(2);
+    expect(screen.getAllByText("没有匹配的内容")).toHaveLength(3);
   });
 
   it("restores a workspace from the /systems?code= route", async () => {

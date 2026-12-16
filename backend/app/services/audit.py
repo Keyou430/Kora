@@ -13,12 +13,14 @@ async def record_audit(
     resource_type: str,
     resource_id: str | None = None,
     details: Mapping[str, object] | None = None,
+    outcome: str = "success",
 ) -> None:
     db.add(
         AuditEvent(
             organization_id=membership.organization_id,
             actor_user_id=membership.user_id,
             action=action,
+            outcome=outcome,
             resource_type=resource_type,
             resource_id=resource_id,
             details=dict(details or {}),

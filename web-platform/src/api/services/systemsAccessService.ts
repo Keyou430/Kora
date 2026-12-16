@@ -28,7 +28,11 @@ export type AccessMatrix = {
   permissions: PermissionItem[];
 };
 
+export type ConnectorStatus = { version: number; count: number };
+
 export type SystemWorkspace = {
+  system?: SystemItem;
+  records?: { external_id: string; title: string; status: string }[];
   work_items: {
     id: number | string;
     title: string;
@@ -46,6 +50,8 @@ export type SystemsAccessService = {
   openSystem(code: string): Promise<SystemItem>;
   getSystemWorkspace(code: string): Promise<SystemWorkspace>;
   updateSystem(code: string, enabled: boolean): Promise<SystemItem>;
+  getConnector(code: string): Promise<ConnectorStatus>;
+  syncConnector(code: string, snapshot: Record<string, unknown>): Promise<ConnectorStatus & { replayed: boolean }>;
   getAccessMatrix(): Promise<AccessMatrix>;
   updateRole(
     name: string,
@@ -73,6 +79,13 @@ export function createSystemsAccessService(
       client.request(`/systems/${encodeURIComponent(code)}`, {
         method: "PUT",
         body: { enabled },
+      }),
+    getConnector: (code) =>
+      client.request(`/systems/${encodeURIComponent(code)}/connector`),
+    syncConnector: (code, snapshot) =>
+      client.request(`/systems/${encodeURIComponent(code)}/connector`, {
+        method: "PUT",
+        body: snapshot,
       }),
     getAccessMatrix: () => client.request("/access/matrix"),
     updateRole: (name, update) =>

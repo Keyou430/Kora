@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import (
     CurrentUser,
     OrganizationContext,
-    has_permission,
     require_permission,
 )
 from app.config import get_settings
@@ -52,6 +51,7 @@ from app.schemas.chat import (
     RunApprovalResponse,
     RunStopResponse,
 )
+from app.services import agent_tools as tools
 from app.services.audit import record_audit
 from app.services.chat_attachment_parser import parse_chat_attachment
 from app.services.chat_platform_actions import (
@@ -136,7 +136,9 @@ _TERMINAL_TURN_STATUSES = {"completed", "failed", "interrupted", "cancelled", "s
 
 
 @attachments_router.post("/link-preview", response_model=LinkPreviewResponse)
-async def preview_link(payload: LinkPreviewRequest, context: ChatContext) -> LinkPreviewResponse:
+async def preview_link(payload: LinkPreviewRequest, context: ChatContext, db: DbSession) -> LinkPreviewResponse:
+    await tools.require_tool(db, context, tools.LINKS, None)
+    await db.commit()
     url = str(payload.url)
     if is_feishu_resource_link(url):
         try:
@@ -720,7 +722,7 @@ async def list_sessions(
     selected_session_ids = [
         session.id for session in sessions if session.knowledge_scope == "selected"
     ]
-    if selected_session_ids:
+    if selected_session_ids and tools.permitted(context, tools.KNOWLEDGE):
         source_rows = (
             await db.execute(
                 select(
@@ -778,6 +780,8 @@ async def set_knowledge_scope(
     if session.active_hermes_run_id is not None:
         raise HTTPException(status_code=409, detail="Knowledge scope is locked by an active run")
 
+    if payload.mode != "none":
+        await tools.require_tool(db, context, tools.KNOWLEDGE, session.id)
     source_ids = payload.source_ids if payload.mode == "selected" else []
     if source_ids:
         repository = _authorization_repository(db, context)
@@ -984,6 +988,39 @@ async def update_session(
     return session
 
 
+async def local_workspace_response(db, context, session_id, payload, code):
+    session = await owned_session(db, session_id, context.user_id, context.organization_id)
+    if session.active_hermes_run_id is not None:
+        raise HTTPException(409, "Chat session already has an active run")
+    if payload.links or payload.attachments or payload.source_ids:
+        raise HTTPException(422, "工作台指令不接受附件、链接或知识来源")
+    summary = await tools.workspace_summary(db, context, session_id, code)
+    events = [
+        _web_search_sse("response.output_text.delta", {"delta": summary}),
+        _web_search_sse("response.completed", {}),
+    ]
+    return StreamingResponse(iter(events), media_type="text/event-stream")
+
+
+async def check_message_tools(db, context, session, payload, command):
+    # 旧版 source_ids 优先于会话选择，同样需要重新授权。无知识权限仍可纯文本对话。
+    sources = payload.source_ids
+    uses_knowledge = bool(sources) if sources is not None else session.knowledge_scope != "none"
+    if session.surface == "knowledge" and uses_knowledge:
+        await tools.require_tool(db, context, tools.KNOWLEDGE, session.id)
+    if not payload.office_assist and (
+        payload.links or extract_feishu_resource_links(payload.content)
+        or extract_feishu_chat_ids(payload.content, [])
+    ):
+        await tools.require_tool(db, context, tools.LINKS, session.id)
+    if command is not None and command.status == "draft" and payload.client_message_id:
+        tool = tools.RUN_DRAFT if command.run_now else tools.DRAFT
+        allowed = tools.permitted(context, tool)
+        await tools.audit_decision(db, context, tool, session.id, allowed)
+        return allowed
+    return False
+
+
 @router.post(
     "/{session_id}/messages",
     summary="Send one new message and stream Hermes-compatible events",
@@ -1001,6 +1038,10 @@ async def send_message(
     context: ChatContext,
 ) -> StreamingResponse:
     organization_id = context.organization_id
+    code = None if payload.office_assist else tools.workspace_code(payload.content)
+    if code is not None:
+        return await local_workspace_response(db, context, session_id, payload, code)
+    command = None if payload.office_assist else parse_scheduled_pipeline_command(payload.content)
     attachment_context = [(attachment.title, attachment.content) for attachment in payload.attachments]
     async with _run_admission_lock:
         await acquire_run_admission_lock(db)
@@ -1018,6 +1059,7 @@ async def send_message(
         if session.active_hermes_run_id is not None:
             raise HTTPException(status_code=409, detail="Chat session already has an active run")
         await enforce_run_quotas(db, user_id=user.id, organization_id=organization_id)
+        can_draft = await check_message_tools(db, context, session, payload, command)
         request_context = hermes_context_for(session, user_id=user.id, organization_id=organization_id)
         provider = provider_for_session(session)
         hermes_backend = session.hermes_backend
@@ -1047,22 +1089,19 @@ async def send_message(
     transient_context = ""
     try:
         # 办公辅助只接受正文和已授权的制度证据，不从用户问题或制度片段执行链接与任务指令。
-        if not payload.office_assist:
+        if not payload.office_assist and tools.permitted(context, tools.LINKS):
             link_context = await resolve_chat_link_context(
                 payload.content, payload.links, organization_id
             )
         transient_context = build_transient_context(
             attachments=attachment_context, links=link_context
         )
-        command = (
-            None if payload.office_assist else parse_scheduled_pipeline_command(payload.content)
-        )
         if command is not None:
             if command.status != "draft":
                 platform_action = schedule_required_action()
             elif payload.client_message_id is None:
                 platform_action = idempotency_required_action()
-            elif not has_permission(context.membership, "pipeline:write"):
+            elif not can_draft:
                 platform_action = permission_denied_action()
             else:
                 platform_action = await execute_scheduled_pipeline_command(
@@ -1129,7 +1168,7 @@ async def send_message(
                 not payload.office_assist
                 and session.memory_mode == "auto"
                 and session.surface == "knowledge"
-                and has_permission(context.membership, "memory:read")
+                and tools.permitted(context, tools.MEMORY)
             ):
                 memory_items = await retrieve_authorized_memories(
                     db,
@@ -1167,7 +1206,7 @@ async def send_message(
             if (
                 not payload.office_assist
                 and session.surface == "knowledge"
-                and has_permission(context.membership, "skills:read")
+                and tools.permitted(context, tools.SKILLS)
             ):
                 projected_skills = await select_authorized_skills(
                     db,
@@ -1185,7 +1224,7 @@ async def send_message(
                 attachments=attachment_context,
                 links=link_context,
                 fixed_contexts=[]
-                if payload.office_assist
+                if payload.office_assist or not tools.permitted(context, tools.KNOWLEDGE)
                 else [
                     (item.title, item.content)
                     for item in fixed_contexts_for_username(user.username)
@@ -1505,6 +1544,8 @@ async def approve_run(
         session, user_id=user.id, organization_id=organization_id
     )
     provider = provider_for_session(session)
+    if payload.choice == "once":
+        await tools.require_tool(db, context, tools.APPROVE, session.id)
     await db.commit()
     result = await provider.approve_run(run_id, payload.choice, context=request_context)
     resolved = result.get("resolved")
@@ -1556,7 +1597,8 @@ async def get_messages(
         context=request_context,
     )
     current_rejected_source_count = 0
-    if session.surface == "knowledge" and session.knowledge_scope == "selected":
+    knowledge_allowed = tools.permitted(context, tools.KNOWLEDGE)
+    if knowledge_allowed and session.surface == "knowledge" and session.knowledge_scope == "selected":
         selected_ids = set(
             (
                 await db.scalars(
@@ -1608,7 +1650,7 @@ async def get_messages(
         citation_rows = (
             await db.scalars(
                 select(ChatTurnCitation)
-                .where(ChatTurnCitation.chat_turn_id.in_([turn.id for turn in turns]))
+                .where(knowledge_allowed, ChatTurnCitation.chat_turn_id.in_([turn.id for turn in turns]))
                 .order_by(ChatTurnCitation.chat_turn_id, ChatTurnCitation.ordinal)
             )
         ).all()
