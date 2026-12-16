@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database import Base, get_db
 from app.main import app
 from app.models import (
+    OfficeMessage,
     OrganizationMembership,
     OrganizationPlacement,
     OrganizationPosition,
@@ -24,6 +25,7 @@ from app.routers.auth import issue_token_pair
 from office_support import FORM, build_team
 from test_office_flow_rules import node, publish
 from test_office_joint_review import vote
+from test_personnel_supervision import approved, draft
 
 
 @pytest_asyncio.fixture
@@ -202,3 +204,30 @@ async def test_multi_department_templates_and_joint_decisions(scale_team):
             )
             == 0
         )
+
+
+async def test_concurrent_urges_create_one_message(scale_team):
+    team = scale_team
+    path = await approved(team, "supervision", title="核实进展", deadline="2099-05-01")
+    results = await asyncio.gather(*(
+        team.api(0, path + "/urge", {"version": 3}) for _ in range(4)
+    ))
+    assert sorted(row["notified"] for row in results) == [0, 0, 0, 1]
+    async with team.db() as db:
+        assert await db.scalar(select(func.count(OfficeMessage.id)).where(
+            OfficeMessage.organization_id == team.org, OfficeMessage.event_key.like("due/%/manual/%"),
+        )) == 1
+
+
+async def test_concurrent_personnel_submissions_create_one_active_run(scale_team):
+    team = scale_team
+    await publish(team, [node(), node("register", [team.ids[4]], action="register")], "offboard")
+    paths = [await draft(team, "offboard", handover="交接清单") for _ in range(2)]
+    route = await team.api(0, paths[0] + "/route")
+    body = {"version": 1, "route_token": route["route_token"]}
+    results = await asyncio.gather(*(
+        team.api(0, path + "/submit", body, expect=None) for path in paths
+    ))
+    assert sorted(row.status_code for row in results) == [200, 409]
+    page = await team.api(4, "/register?group=personnel&stage=active")
+    assert page["total"] == 1

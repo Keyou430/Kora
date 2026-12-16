@@ -41,6 +41,11 @@ def workspace_actions(code, permission, member):
     if not has_permission(member, OFFICE_APPLY):
         return []
     actions = [{"label": label, "path": path}]
+    registers = {"finance": ("报销明细", "finance"), "supervision": ("督办跟踪", "supervision"),
+                 "hr": ("人事变动", "personnel")}
+    if code in registers:
+        title, tab = registers[code]
+        actions.append({"label": title, "path": f"/services?tab={tab}"})
     if code in {"finance", "fixed-assets", "repair", "property"}:
         actions.append({"label": "业务台账", "path": "/services"})
     if code == "data-hub":

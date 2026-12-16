@@ -80,7 +80,7 @@ async def task_visibility(db, org, mid):
             elif mid not in node.members:
                 continue
             else:
-                relation = r.applicant_id != mid if node.action == "approve" else True
+                relation = r.applicant_id != mid if node.action in ("approve", "register") else True
             # 分页与计数再次绑定原始快照，防止两次查询间新增的路径套用别的资格。
             rules.append(
                 and_(
@@ -261,6 +261,11 @@ async def list_inbox(db: AsyncSession, ctx: OrganizationContext, query: InboxQue
                                     "seal": "用印申请",
                                     "repair": "报修工单",
                                     "asset": "资产借用",
+                                    "supervision": "督办任务",
+                                    "onboard": "入职登记",
+                                    "regularize": "转正申请",
+                                    "transfer": "调岗申请",
+                                    "offboard": "离职申请",
                                 },
                                 value=r.kind,
                                 else_="申请",

@@ -1,5 +1,10 @@
 export const templates = {
   leave: "请假申请",
+  supervision: "督办任务",
+  onboard: "入职登记",
+  regularize: "转正申请",
+  transfer: "调岗申请",
+  offboard: "离职申请",
   certificate: "人事证明",
   attendance: "考勤补签",
   general: "通用申请",
@@ -31,6 +36,15 @@ export const ticketStates: Record<string, string> = {
   rated: "已评价",
 };
 export const labels: Record<string, string> = {
+  title: "督办事项",
+  deadline: "截止日期",
+  feedback: "办理反馈",
+  archived_at: "归档时间",
+  summary: "试用期总结",
+  handover: "离职交接说明",
+  target_position: "目标部门与岗位",
+  registered_at: "登记时间",
+  employment: "用工状态",
   document: "文件名称",
   date: "补签日期",
   action: "打卡类型",
@@ -47,6 +61,12 @@ export const labels: Record<string, string> = {
   assignee_id: "经办成员",
 };
 export function displayField(key: string, value: string | number) {
+  if (key === "employment") {
+    const types: Record<string, string> = { probation: "试用期", active: "在职", departed: "已离职" };
+    return types[value] ?? value;
+  }
+  if (key === "registered_at" || key === "archived_at")
+    return new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
   if (key === "amount_cents") return money(Number(value));
   if (key === "work_status") return ticketStates[value] ?? value;
   if (key === "action") return value === "in" ? "上班" : "下班";

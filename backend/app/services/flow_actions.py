@@ -6,13 +6,20 @@ from typing import NamedTuple
 
 from fastapi import HTTPException
 from sqlalchemy import String, cast, select, update, func
-from app.models import OfficeMessage, OrganizationPlacement
+from app.models import (
+    OfficeMessage,
+    OrganizationMembership,
+    OrganizationPlacement,
+)
 from app.models.office_flow import FlowRun, FlowTask
-from app.schemas.office_flow import FlowNode
-from app.services.office_flow import candidates, eligible_for
+from app.schemas.office_flow import FlowNode, PERSONNEL
+from app.services.office_flow import candidates, department_heads, eligible_for
 from app.services.office_delivery import enqueue
 
-OFFICE = ("leave", "certificate", "attendance", "general", "expense", "asset", "repair", "seal")
+OFFICE = (
+    "leave", "certificate", "attendance", "general", "expense", "asset", "repair", "seal",
+    "supervision", *PERSONNEL,
+)
 ACTIVE = ("pending", "claimed")
 
 
@@ -68,17 +75,33 @@ async def invalid_tasks(db, org, pairs):
     denied = []
     groups = {}
     for task, run in pairs:
+        spec = run.nodes[task.position]
         groups.setdefault(
-            (run.template_id, task.position, run.nodes[task.position]["key"]), []
+            (run.template_id, task.position, spec["key"]), []
         ).append((task, run))
     for group in groups.values():
         first, sample = group[0]
         n = node_of(sample, first.position)
+        if n.source == "department_head":
+            heads = await department_heads(db, org, {r.applicant_id for _, r in group})
+            possible = set(heads.values())
+            qualified = set(await db.scalars(
+                eligible_for(org, n, sample.kind).where(
+                    OrganizationMembership.id.in_(possible)
+                )
+            )) if possible else set()
+            for task, run in group:
+                target = heads.get(run.applicant_id)
+                if target not in qualified or task.member_id != target or (
+                    n.action in ("approve", "register") and target == run.applicant_id
+                ):
+                    denied.append(task.id)
+            continue
         if n.source not in ("manager", "director", "applicant"):
             eligible = set(await candidates(db, org, n, 0, sample.kind, strict=False))
             for t, r in group:
                 if t.member_id not in eligible or (
-                    n.action == "approve" and t.member_id == r.applicant_id
+                    n.action in ("approve", "register") and t.member_id == r.applicant_id
                 ):
                     denied.append(t.id)
             continue

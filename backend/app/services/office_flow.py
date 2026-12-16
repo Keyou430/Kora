@@ -14,7 +14,7 @@ from app.models import (
     Role,
 )
 from app.models.office_flow import FlowTemplate as T
-from app.schemas.office_flow import FlowNode, TAIL
+from app.schemas.office_flow import FlowNode, PERSONNEL, TAIL
 from app.auth.data_scope import membership_permission
 from app.services.audit import record_audit
 
@@ -47,7 +47,8 @@ async def unit_of(db, org, member):
 
 
 def eligible_for(org, node, kind):
-    permission = "office:review" if node.action == "approve" else "office:apply"
+    hr_register = kind in PERSONNEL and node.action == "register"
+    permission = "org:admin" if hr_register else "office:review" if node.action == "approve" else "office:apply"
     if kind == "project":
         permission = "work_items:write"
     if kind == "report":
@@ -58,7 +59,52 @@ def eligible_for(org, node, kind):
             q = q.where(M.id.in_(eligible(org, code).correlate(None)))
     if kind == "project":
         q = q.where(M.id.in_(eligible(org, "projects:read").correlate(None)))
+    if hr_register:
+        q = q.where(M.id.in_(eligible(org, "office:apply").correlate(None)))
     return q
+
+
+async def department_heads(db, org, applicants):
+    """按部门批量解析，试算和运行中的资格复查使用同一棵有效汇报树。"""
+    units = select(Place.unit_id).where(
+        Place.organization_id == org, Place.membership_id.in_(applicants)
+    ).correlate(None)
+    rows = await db.execute(
+        select(Place.unit_id, Place.membership_id, Place.manager_membership_id)
+        .join(Unit, Unit.id == Place.unit_id)
+        .join(Position, Position.id == Place.position_id)
+        .join(M, M.id == Place.membership_id)
+        .join(User, User.id == M.user_id)
+        .where(
+            Place.organization_id == org, Place.unit_id.in_(units),
+            Unit.organization_id == org, Unit.is_active,
+            Position.organization_id == org, Position.unit_id == Place.unit_id, Position.is_active,
+            M.organization_id == org, M.is_active, M.member_type == "internal", User.is_active,
+            or_(M.expires_at.is_(None), M.expires_at > func.now()),
+        )
+    )
+    trees = {}
+    for unit, member, manager in rows:
+        trees.setdefault(unit, {})[member] = manager
+    result = {}
+    for tree in trees.values():
+        # 根必须有部门内直报。多个根、孤立成员或环路均不能据此获得办理权。
+        roots = {mid for mid, parent in tree.items() if parent not in tree}
+        if len(roots) != 1 or len(tree) < 2:
+            continue
+        head = roots.pop()
+        connected = {head}
+        for member in tree:
+            path = set()
+            while member not in connected and member not in path:
+                path.add(member)
+                member = tree[member]
+            if member in path:
+                break
+            connected.update(path)
+        else:
+            result.update({mid: head for mid in applicants & tree.keys()})
+    return result
 
 
 async def candidates(db, org, node, applicant, kind, *, strict=True):
@@ -80,6 +126,11 @@ async def candidates(db, org, node, applicant, kind, *, strict=True):
                 return []
             chain.append(mid)
         requested = chain[1:]
+    elif node.source == "department_head":
+        heads = await department_heads(db, org, {applicant})
+        if applicant not in heads:
+            return []
+        requested = [heads[applicant]]
     elif node.source == "role":
         q = q.join(Role, Role.id == M.role_id).where(Role.name == node.role)
     else:
@@ -108,7 +159,7 @@ async def candidates(db, org, node, applicant, kind, *, strict=True):
             result = result[-1:] if requested[-1] in ids else []
     else:
         result = sorted(ids)
-    if node.action == "approve":
+    if node.action in ("approve", "register"):
         if requested and applicant in result:
             return []
         result = [i for i in result if i != applicant]
@@ -165,7 +216,7 @@ async def validate_definition(db, org, data):
     ):
         invalid("部门不可用")
     for n in nodes:
-        if n.source in ("manager", "director", "applicant"):
+        if n.source in ("manager", "director", "applicant", "department_head"):
             continue
         ids = await candidates(db, org, n, 0, data.kind)
         if len(ids) < (n.quorum or 1):
@@ -194,6 +245,11 @@ async def resolve(db, org, kind, applicant, unit, amount, nodes):
                 result.append(dict(**n.model_dump(), actors=[mid]))
         else:
             result.append(dict(**n.model_dump(), actors=ids))
+    if kind == "supervision":
+        implementers = {mid for n in result if n["action"] == "handover" for mid in n["actors"]}
+        reviewers = {mid for n in result if n["action"] == "accept" for mid in n["actors"]}
+        if implementers & reviewers or applicant in implementers:
+            invalid("督办执行人员不能兼任发起人或验收人")
     return result
 
 

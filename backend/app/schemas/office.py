@@ -36,7 +36,10 @@ class LeaveInput(Input):
 
 
 class BusinessInput(Input):
-    kind: Literal["certificate", "attendance", "general", "seal", "repair", "asset", "expense"]
+    kind: Literal[
+        "certificate", "attendance", "general", "seal", "repair", "asset", "expense",
+        "supervision", "onboard", "regularize", "transfer", "offboard",
+    ]
     reason: str = Field(min_length=1, max_length=500)
     fields: dict = Field(default_factory=dict)
     previous_id: int | None = None
@@ -46,6 +49,11 @@ class BusinessInput(Input):
         f = self.fields
         # 只接受对应模板的业务输入。工单状态、办理人和评价均由后续动作写入。
         keys = {
+            "supervision": {"title", "deadline"},
+            "onboard": {"position_id"},
+            "regularize": {"summary"},
+            "transfer": {"position_id"},
+            "offboard": {"handover"},
             "certificate": {"document"},
             "general": {"category"},
             "seal": {"document", "purpose"},
@@ -57,9 +65,9 @@ class BusinessInput(Input):
         if f.keys() - keys or keys - {"purpose"} - f.keys():
             raise ValueError("申请字段与模板不符")
         for key, value in f.items():
-            if key in ("asset_id", "amount_cents"):
+            if key in ("asset_id", "amount_cents", "position_id"):
                 if type(value) is not int or not 1 <= value <= 2147483647:
-                    raise ValueError("金额或资产编号无效")
+                    raise ValueError("金额、岗位或资产编号无效")
             elif (
                 not isinstance(value, str)
                 or not value.strip()
@@ -68,6 +76,8 @@ class BusinessInput(Input):
                 raise ValueError("请填写有效的业务字段")
             else:
                 f[key] = value.strip()
+        if self.kind == "supervision":
+            f["deadline"] = date.fromisoformat(f["deadline"]).isoformat()
         if self.kind == "attendance":
             f["date"] = date.fromisoformat(f["date"]).isoformat()
         if self.kind == "expense":

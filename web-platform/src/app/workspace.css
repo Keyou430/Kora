@@ -236,6 +236,16 @@
   .hx-workspace .hx-numbers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .hx-workspace .hx-register-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 4px;
+    white-space: normal;
+    text-align: center;
+  }
+  .hx-register-tabs a {
+    padding: 6px 0;
+  }
   .hx-workspace .hx-title {
     gap: 8px;
   }

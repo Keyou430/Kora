@@ -25,13 +25,18 @@ function setup() {
 }
 
 describe("FlowDesigner", () => {
-  it("provides ten schema-compatible business presets", async () => {
+  it("provides fifteen schema-compatible business presets", async () => {
     const { request } = setup();
     const selector = await screen.findByLabelText("业务类型");
-    expect(within(selector).getAllByRole("option")).toHaveLength(10);
+    expect(within(selector).getAllByRole("option")).toHaveLength(15);
 
     const cases = [
       ["leave", ["approve"]],
+      ["supervision", ["approve", "handover", "accept"]],
+      ["onboard", ["approve", "register"]],
+      ["regularize", ["approve", "register"]],
+      ["transfer", ["approve", "register"]],
+      ["offboard", ["approve", "register"]],
       ["general", ["approve"]],
       ["expense", ["approve", "approve"]],
       ["certificate", ["approve"]],
@@ -78,7 +83,9 @@ describe("FlowDesigner", () => {
       expect(body.nodes.every((node) => node.name.trim().length > 0)).toBe(true);
       expect(new Set(body.nodes.map((node) => node.key)).size).toBe(body.nodes.length);
       const requiredTail =
-        kind === "repair"
+        kind === "supervision" ? ["handover", "accept"]
+        : ["onboard", "regularize", "transfer", "offboard"].includes(kind) ? ["register"]
+        : kind === "repair"
           ? ["repair", "accept", "rate"]
           : kind === "asset"
             ? ["issue", "sign", "return", "inspect"]

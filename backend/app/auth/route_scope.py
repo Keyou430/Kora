@@ -126,6 +126,10 @@ POST /api/office/business/repair/{request_id}/complete
 POST /api/office/business/repair/{request_id}/rating
 POST /api/office/business/budgets
 GET /api/office/business/ledger
+GET /api/office/business/finance-ledger
+GET /api/office/register
+GET /api/office/personnel/positions
+POST /api/office/requests/{request_id}/urge
 GET /api/office/capabilities
 POST /api/office/messages/read-all
 GET /api/office/search

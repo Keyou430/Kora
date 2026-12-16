@@ -1,7 +1,14 @@
+import type { FinanceLedgerResult } from "../../pages/financeTypes";
 import type { ApiClient } from "../client";
 import type { OrganizationMembershipListResponse } from "./authService";
 import { appendQuery } from "./serviceUtils";
 
+export type RegisterGroup = "personnel" | "supervision";
+export type RegisterItem = {
+  id: number; number: string; kind: string; title: string | null; applicant_name: string;
+  current: string | null; stage: "archived" | "active" | "rejected"; completed_at: string | null;
+  deadline: string | null; feedback: string | null; can_view: boolean;
+};
 export type List<T> = { items: T[]; total: number };
 export type Leave = { leave_type: string; start_date: string; end_date: string; reason: string };
 export type Fields = Record<string, string | number>;
@@ -111,6 +118,13 @@ export function createOfficeService(client: ApiClient) {
     editBusiness:(row:OfficeRequest,reason:string,fields:Fields)=>write<OfficeRequest>("/requests/"+row.id,{version:row.version,reason,fields},"PATCH"),
     assets:()=>get<Items<Asset>>("/business/assets"),
     ledger:()=>get<Items<Budget>>("/business/ledger"),
+    financeLedger: (offset: number, limit: number) =>
+      get<FinanceLedgerResult>(appendQuery("/business/finance-ledger", { offset, limit })),
+    registerPage: (group: RegisterGroup, stage: string, offset: number) =>
+      get<List<RegisterItem>>(appendQuery("/register", { group, stage, offset, limit: 30 })),
+    personnelPositions: () => get<Items<{id: number; label: string}>>("/personnel/positions"),
+    urge: (row: OfficeRequest) =>
+      write<{notified: number}>(`/requests/${row.id}/urge`, { version: row.version }),
     attendance:()=>get<Items<Clock>>("/business/attendance/mine"),
     tickets:()=>get<Items<Ticket>>("/business/repair/requests"),
     assignees:()=>get<Items<{membership_id:number;name:string}>>("/business/repair/assignees"),

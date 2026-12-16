@@ -29,11 +29,18 @@ async def options(db, run, task):
     )
     if task.member_id in ids:
         return None
+    tasks = await flow.tasks(db, run)
     assigned = {
-        t.member_id
-        for t in await flow.tasks(db, run)
+        t.member_id for t in tasks
         if t.position == task.position and t.cycle == task.cycle
     }
+    if run.kind == "supervision" and task.action in ("handover", "accept"):
+        # 改派也必须保持执行和验收分离，包括后续计划节点及曾参与返工的人员。
+        opposite = "accept" if task.action == "handover" else "handover"
+        assigned.update(mid for n in run.nodes if n["action"] == opposite for mid in n["actors"])
+        assigned.update(t.member_id for t in tasks if t.action == opposite)
+        if task.action == "handover":
+            assigned.add(run.applicant_id)
     return [i for i in ids if i not in assigned]
 
 

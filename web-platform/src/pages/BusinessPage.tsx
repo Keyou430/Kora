@@ -4,6 +4,8 @@ import type { Fields, OfficeRequest, OfficeService } from "../api/services/offic
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
 import { useCommand, useOfficeQuery, states } from "./officeHooks";
 import { Feedback } from "./officeUi";
+import { CaseRegister } from "./CaseRegister";
+import { FinanceLedger } from "./FinanceLedger";
 
 type Props = { service: OfficeService; admin?: boolean };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
@@ -27,11 +29,13 @@ function Options({
   fields,
 }: {
   service: OfficeService;
-  kind: "asset" | "expense";
+  kind: "asset" | "expense" | "onboard" | "transfer";
   fields: Fields;
 }) {
   const { value, error, reload } = useOfficeQuery(
     useCallback(async () => {
+      if (kind === "onboard" || kind === "transfer")
+        return (await service.personnelPositions()).items;
       if (kind === "asset")
         return (await service.assets()).items
           .filter((a) => a.available)
@@ -41,10 +45,10 @@ function Options({
     false,
   );
   if (!value) return <Feedback error={error} reload={reload} />;
-  const field = kind === "asset" ? "asset_id" : "category";
+  const field = kind === "asset" ? "asset_id" : kind === "expense" ? "category" : "position_id";
   return (
     <label>
-      {kind === "asset" ? "借用资产" : "费用科目"}
+      {kind === "asset" ? "借用资产" : kind === "expense" ? "费用科目" : "目标部门与岗位"}
       <select required name={field} defaultValue={fields[field] ?? ""}>
         <option value="">{value.length ? "请选择" : "暂无可用项，请联系管理员"}</option>
         {value.map((item) => (
@@ -75,6 +79,7 @@ export function BusinessForm({
       if (key !== "reason") input[key] = String(value).trim();
     if (kind === "expense") input.amount_cents = cents(String(input.amount_cents)) ?? 0;
     if (kind === "asset") input.asset_id = Number(input.asset_id);
+    if (kind === "onboard" || kind === "transfer") input.position_id = Number(input.position_id);
     const reason = text(form, "reason");
     void cmd.run(
       async () => {
@@ -102,6 +107,16 @@ export function BusinessForm({
         <h2>{templates[kind]}</h2>
         <a href="/office">返回办事大厅</a>
       </div>
+      {kind === "supervision" && <>
+        {field("title", "督办事项")}
+        {field("deadline", "截止日期", "date")}
+        <p>审批后按管理员发布的模板分派，执行人反馈后进入验收。</p>
+      </>}
+      {kind === "regularize" && field("summary", "试用期总结")}
+      {kind === "offboard" && <>
+        {field("handover", "离职交接说明")}
+        <p>管理员登记后将停用本人在当前组织的成员身份。</p>
+      </>}
       {kind === "certificate" && field("document", "证明名称")}
       {kind === "general" && field("category", "申请类别")}
       {kind === "seal" && (
@@ -124,7 +139,7 @@ export function BusinessForm({
           {field("clock_time", "打卡时间", "time")}
         </>
       )}
-      {(kind === "asset" || kind === "expense") && (
+      {(kind === "asset" || kind === "expense" || kind === "onboard" || kind === "transfer") && (
         <Options kind={kind} fields={fields} service={service} />
       )}
       {kind === "expense" && (
@@ -167,27 +182,34 @@ export function BusinessForm({
   );
 }
 
-const tabs = { attendance: "我的考勤", asset: "资产借还", repair: "报修工单", expense: "费用预算" };
+const tabs = {
+  attendance: "我的考勤", asset: "资产借还", repair: "报修工单", expense: "费用预算",
+  finance: "报销明细", supervision: "督办跟踪", personnel: "人事变动",
+};
 type Tab = keyof typeof tabs;
 export function BusinessPage({ service, admin }: Props) {
   const selected = new URLSearchParams(location.search).get("tab") ?? "";
   const tab: Tab = Object.hasOwn(tabs, selected) ? (selected as Tab) : "attendance";
+  const createKind = tab === "finance" ? "expense" : tab === "personnel" ? "onboard" : tab;
   return (
     <section className="hx-card">
       <div className="hx-title">
         <h2>业务台账</h2>
-        <a className="hx-primary" href={"/office?new=" + tab}>
-          ＋ {templates[tab]}
-        </a>
+        {tab !== "personnel" && <a className="hx-primary" href={"/office?new=" + createKind}>
+          ＋ {templates[createKind]}
+        </a>}
       </div>
-      <div className="hx-tabs">
+      <div className="hx-tabs hx-register-tabs">
         {Object.entries(tabs).map(([id, label]) => (
           <a key={id} href={"/services?tab=" + id} aria-current={tab === id ? "page" : undefined}>
             {label}
           </a>
         ))}
       </div>
-      <Records tab={tab} service={service} admin={admin} />
+      {tab === "finance" ? <FinanceLedger service={service} />
+        : tab === "supervision" || tab === "personnel"
+          ? <CaseRegister service={service} group={tab} key={tab} />
+          : <Records tab={tab} service={service} admin={admin} />}
     </section>
   );
 }

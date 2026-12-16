@@ -15,6 +15,8 @@ from app.models import (
     User,
 )
 from app.schemas.office import RequestView, BusinessInput
+from app.schemas.office_flow import PERSONNEL
+from app.services.office_personnel import prepare_personnel
 from pydantic import ValidationError
 from app.services.office_settings import approval_levels
 from app.services.office_flow import chosen, eligible
@@ -184,6 +186,9 @@ async def views(db, ctx, rows):
             tasks = [t for t in tasks if t.id not in denied]
         summary = flow.view(run, tasks, ctx.membership.id, names) if run else None
         actions = allowed(ctx, row, steps, tasks)
+        if (row.kind == "supervision" and row.applicant_id == ctx.membership.id
+                and run and run.status == "active" and run.nodes[run.cursor]["action"] == "handover"):
+            actions.append("urge")
         if not actions:
             raise HTTPException(404, "找不到申请")
         detail = details.get(row.id)
@@ -300,13 +305,18 @@ async def route_for(db, row, business=None):
         business = await db.scalar(
             select(BusinessDetail).filter_by(organization_id=row.organization_id, request_id=row.id)
         )
-    return await chosen(
+    route = await chosen(
         db,
         row.organization_id,
         row.kind,
         row.applicant_id,
         business.fields.get("amount_cents", 0) if business else 0,
     )
+    # 新业务依赖必经的登记或反馈节点，禁止静默回退为旧主管审批。
+    if (row.kind in PERSONNEL or row.kind == "supervision") and not route:
+        raise HTTPException(409, "请管理员先发布对应的固定流程模板",
+                            headers={"X-Office-Conflict": "configuration"})
+    return route
 
 
 async def submit(db, ctx, request_id, data, key):
@@ -332,6 +342,12 @@ async def submit(db, ctx, request_id, data, key):
         raise HTTPException(
             409, "流程已变更，请重新预览后提交", headers={"X-Office-Conflict": "configuration"}
         )
+    if row.kind in PERSONNEL:
+        await prepare_personnel(db, row, business)
+    if row.kind == "supervision":
+        from datetime import timedelta
+        if business.fields["deadline"] < (datetime.now(UTC) + timedelta(hours=8)).date().isoformat():
+            raise HTTPException(422, "督办截止日期不能早于今天")
     chain = (
         [n["actors"][0] for n in route["nodes"] if n["action"] == "approve"]
         if route

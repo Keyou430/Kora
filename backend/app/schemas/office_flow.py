@@ -15,9 +15,17 @@ Kind = Literal[
     "attendance",
     "project",
     "report",
+    "supervision",
+    "onboard",
+    "regularize",
+    "transfer",
+    "offboard",
 ]
 # 各业务拥有自己的动作，执行环节不得排在审批前。
+PERSONNEL = frozenset({"onboard", "regularize", "transfer", "offboard"})
 TAIL = {
+    **{kind: ["register"] for kind in PERSONNEL},
+    "supervision": ["handover", "accept"],
     "repair": ["repair", "accept", "rate"],
     "asset": ["issue", "sign", "return", "inspect"],
     "project": ["handover", "confirm", "accept"],
@@ -38,10 +46,11 @@ class FlowNode(Input):
         "return",
         "inspect",
         "handover",
+        "register",
         "confirm",
     ] = "approve"
     source: Literal[
-        "manager", "director", "members", "role", "position", "department", "applicant"
+        "manager", "director", "members", "role", "position", "department", "department_head", "applicant"
     ] = "manager"
     members: list[PositiveInt] = Field(default_factory=list, max_length=100)
     target_id: PositiveInt | None = None

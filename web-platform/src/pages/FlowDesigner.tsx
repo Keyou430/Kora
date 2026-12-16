@@ -12,6 +12,11 @@ type Kind =
   | "repair"
   | "attendance"
   | "project"
+  | "supervision"
+  | "onboard"
+  | "regularize"
+  | "transfer"
+  | "offboard"
   | "report";
 type Action =
   | "approve"
@@ -24,8 +29,9 @@ type Action =
   | "return"
   | "inspect"
   | "handover"
+  | "register"
   | "confirm";
-type Source = "manager" | "director" | "members" | "role" | "position" | "department" | "applicant";
+type Source = "manager" | "department_head" | "director" | "members" | "role" | "position" | "department" | "applicant";
 type Mode = "sequence" | "all" | "any" | "quorum";
 type Node = {
   key: string;
@@ -66,6 +72,11 @@ type Props = {
 };
 const businessTypes: { kind: Kind; label: string }[] = [
   { kind: "leave", label: "请假" },
+  { kind: "supervision", label: "督办任务" },
+  { kind: "onboard", label: "入职登记" },
+  { kind: "regularize", label: "转正申请" },
+  { kind: "transfer", label: "调岗申请" },
+  { kind: "offboard", label: "离职申请" },
   { kind: "general", label: "通用申请" },
   { kind: "expense", label: "费用报销" },
   { kind: "certificate", label: "证明申请" },
@@ -87,11 +98,13 @@ const actionLabels: Record<Action, string> = {
   return: "归还",
   inspect: "归还验收",
   handover: "交付",
+  register: "人事登记",
   confirm: "接收确认",
 };
 const sourceLabels: Record<Source, string> = {
   manager: "直属主管",
   director: "上级主管",
+  department_head: "申请人所在部门负责人",
   members: "指定成员",
   role: "组织角色",
   position: "指定职位成员",
@@ -121,6 +134,17 @@ const emptyNode = (index: number, action: Action = "approve"): Node => ({
   return_to: null,
 });
 function preset(kind: Kind): Node[] {
+  if (kind === "supervision")
+    return [
+      emptyNode(1),
+      { ...emptyNode(2, "handover"), name: "任务反馈", source: "members" },
+      { ...emptyNode(3, "accept"), name: "督办验收", source: "applicant", return_to: "node-2" },
+    ];
+  if (["onboard", "regularize", "transfer", "offboard"].includes(kind))
+    return [
+      emptyNode(1),
+      { ...emptyNode(2, "register"), source: "role", role: "admin", mode: "any" },
+    ];
   if (kind === "repair")
     return [
       emptyNode(1),

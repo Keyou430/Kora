@@ -22,6 +22,7 @@ from app.models.entities import OrganizationMembership, User
 from app.services.audit import record_audit
 from app.services.office_commands import begin
 from app.services.flow_actions import get_run, office_ids, disqualified
+from app.services.office_finance import can_reconcile, finance_ledger
 
 router = APIRouter(
     prefix="/api/office/business",
@@ -451,7 +452,7 @@ async def ledger(db: DB, ctx: Apply):
         )
     ).all()
 
-    if not has_permission(ctx.membership, "office:reassign"):
+    if not can_reconcile(ctx):
         return {"period": "cumulative", "items": [{"category": r.category} for r in rows]}
     return {
         "period": "cumulative",
@@ -466,6 +467,18 @@ async def ledger(db: DB, ctx: Apply):
             for r in rows
         ],
     }
+
+
+@router.get("/finance-ledger")
+async def detailed_finance_ledger(
+    db: DB,
+    ctx: Apply,
+    offset: int = 0,
+    limit: int = 30,
+):
+    if offset < 0 or limit < 1 or limit > 100:
+        raise HTTPException(422, "分页参数无效")
+    return await finance_ledger(db, ctx, offset, limit)
 
 
 @router.post("/attendance/clock")

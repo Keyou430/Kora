@@ -21,6 +21,7 @@ const actions: Record<string, string> = {
   return: "提交归还",
   inspect: "确认归还",
   handover: "交付任务",
+  register: "确认人事登记",
   confirm: "确认交接",
   approve: "通过",
 };
@@ -75,6 +76,7 @@ export function FlowProgress({
       <FlowTimeline flow={flow} />
       <TaskControls
         flow={flow}
+        supervision={row.kind === "supervision"}
         reload={reload}
         execute={(verb, comment, rating) => service.execute(row, verb, comment, rating)}
         key={row.node_task_id}
@@ -88,11 +90,13 @@ export function TaskControls({
   reload,
   execute,
   includeReview = false,
+  supervision = false,
 }: {
   flow: Workflow;
   reload: () => void;
   execute: (verb: string, comment: string, rating?: number) => Promise<unknown>;
   includeReview?: boolean;
+  supervision?: boolean;
 }) {
   const cmd = useCommand();
   const [comment, setComment] = useState("");
@@ -100,6 +104,7 @@ export function TaskControls({
   const node = flow.nodes[flow.cursor];
   const mine = flow.tasks.find((t) => t.mine && ["pending", "claimed"].includes(t.state));
   if (!mine || !node || (!includeReview && node.action === "approve")) return null;
+  const feedback = supervision && node.action === "handover";
   const claim = node.mode === "any" && mine.state === "pending" && node.action !== "approve";
   function act(verb: string) {
     void cmd.run(async () => {
@@ -116,6 +121,7 @@ export function TaskControls({
         </button>
       ) : (
         <>
+          {node.action === "register" && <p>登记后将立即更新本组织的人事记录，请先核对申请内容。</p>}
           {node.action === "rate" && (
             <label>
               评分
@@ -129,8 +135,9 @@ export function TaskControls({
             </label>
           )}
           <label>
-            {node.action === "repair" ? "维修结果" : "办理意见"}
+            {node.action === "repair" ? "维修结果" : node.action === "handover" ? "交付反馈" : "办理意见"}
             <textarea
+              required={feedback || node.action === "repair"}
               maxLength={500}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
@@ -149,10 +156,10 @@ export function TaskControls({
             )}
             <button
               className="hx-primary"
-              disabled={cmd.pending || (node.action === "repair" && !comment.trim())}
+              disabled={cmd.pending || ((feedback || node.action === "repair") && !comment.trim())}
               onClick={() => act(node.action === "approve" ? "approve" : "complete")}
             >
-              {actions[node.action] ?? "完成办理"}
+              {feedback ? "提交督办反馈" : (actions[node.action] ?? "完成办理")}
             </button>
           </div>
         </>

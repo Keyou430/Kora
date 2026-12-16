@@ -63,9 +63,13 @@ async def test_every_legacy_system_has_a_filtered_internal_workspace(client, adm
         assert payload["system"]["code"] == code
         assert payload["system"]["path"] == f"/systems?code={code}"
         assert payload["actions"]
+        tabs = {"hr": "personnel", "finance": "finance", "supervision": "supervision"}
+        if code in tabs:
+            assert f"/services?tab={tabs[code]}" in {item["path"] for item in payload["actions"]}
         assert all(action["path"] in {
             "/office", "/organization", "/projects", "/library", "/inbox",
             "/services", "/portal", "/insights",
+            "/services?tab=finance", "/services?tab=personnel", "/services?tab=supervision",
         } for action in payload["actions"])
         for key in ("work_items", "projects", "knowledge"):
             assert isinstance(payload[key], list), f"{code}: {key} must be an array"

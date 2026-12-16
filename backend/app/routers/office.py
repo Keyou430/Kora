@@ -8,6 +8,7 @@ from app.models import OfficeRequest, ApprovalStep
 from app.routers.portal import require_internal_member
 from app.schemas.office import (
     LeaveInput,
+    Version,
     EditInput,
     BusinessInput,
     BusinessEditInput,
@@ -18,7 +19,7 @@ from app.services import office_requests as requests
 from app.services import office_decisions, office_messages
 from app.schemas.office_flow import Submit, TaskAction
 from app.schemas.office import DecisionInput, ReassignInput
-from app.services import office_reassignment
+from app.services import office_reassignment, office_personnel, office_register
 from app.services.office_inbox import InboxPage, InboxQuery, list_inbox
 
 router = APIRouter(
@@ -147,3 +148,26 @@ async def read(message_id: int, db: DB, ctx: Apply, key: Key):
 @router.get("/inbox")
 async def inbox(db: DB, ctx: Apply, query: Annotated[InboxQuery, Query()]) -> InboxPage:
     return await list_inbox(db, ctx, query)
+
+
+@router.get("/register")
+async def register_page(
+    db: DB, ctx: Apply, group: Literal["personnel", "supervision"],
+    stage: Literal["all", "active", "archived", "rejected"] = "all",
+    offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+):
+    return await office_register.register_page(db, ctx, group, stage, offset, limit)
+
+
+@router.get("/personnel/positions")
+async def personnel_positions(db: DB, ctx: Apply):
+    rows = await db.execute(office_personnel.positions(ctx.organization_id))
+    return {"items": [{"id": row.id, "label": f"{row.name} · {row.title}"} for row in rows]}
+
+
+@router.post("/requests/{request_id}/urge", responses={
+    403: {"description": "仅发起人可催办"}, 404: {"description": "申请不存在"},
+    409: {"description": "当前状态不可催办"},
+})
+async def urge(request_id: int, data: Version, db: DB, ctx: Apply, key: Key):
+    return await office_register.urge(db, ctx, request_id, data, key)

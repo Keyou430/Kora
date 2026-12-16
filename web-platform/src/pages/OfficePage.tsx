@@ -114,6 +114,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
     error,
     reload,
   } = useOfficeQuery(useCallback(() => service.detail(requestId), [service, requestId]));
+  const [urgeNotice, setUrgeNotice] = useState("");
   const [comment, note] = useState(""),
     [again, resubmit] = useState(false);
   const cmd = useCommand();
@@ -121,6 +122,8 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   if (r.status === "draft" || again) return isBusiness(r.kind)
     ? <BusinessForm service={service} original={r} kind={r.kind}/>
     : <Form service={service} original={r} />;
+  const registerTab = ["onboard", "regularize", "transfer", "offboard"].includes(r.kind)
+    ? "personnel" : r.kind === "expense" ? "finance" : r.kind;
   const can = r.allowed_actions.includes("approve");
   function decide(action: string) {
     if (!r) return;
@@ -142,9 +145,18 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
       {isBusiness(r.kind)? <div className="hx-fields">
         {Object.entries(r.fields??{}).filter(([key])=>labels[key]).map(([key,value])=><div key={key}><small>{labels[key]}</small><b>{displayField(key,value)}</b></div>)}
-        {["repair","asset","expense","attendance"].includes(r.kind)&&<a href={"/services?tab="+r.kind}>查看业务台账 ›</a>}
+        {["repair","asset","finance","attendance","personnel","supervision"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
       </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
+      {r.allowed_actions.includes("urge") && (
+        <div className="hx-actions">
+          <button disabled={cmd.pending} onClick={() => void cmd.run(async () => {
+            const { notified } = await service.urge(r);
+            setUrgeNotice(notified ? `已提醒 ${notified} 名办理人` : "今日没有可重复催办的任务");
+          }, reload)}>催办反馈</button>
+          {urgeNotice && <output>{urgeNotice}</output>}
+        </div>
+      )}
       {r.workflow?<FlowProgress row={r} service={service} reload={reload}/>:<h3>审批记录</h3>}
       {!r.workflow&&r.steps.map((s) => (
         <div className="hx-step" key={s.id}>
