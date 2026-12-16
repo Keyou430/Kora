@@ -9,6 +9,7 @@ constraint on ``pipeline_runs``.
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
+from itertools import product
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
@@ -91,24 +92,29 @@ def _as_utc(value: datetime) -> datetime:
 
 def next_cron_run(expression: str, timezone: str, *, after: datetime) -> datetime:
     """Return the next run time strictly after ``after`` (UTC-aware), in UTC."""
+    return _cron_slot(expression, timezone, after, previous=False)
+
+
+def _cron_slot(expression: str, timezone: str, reference: datetime, *, previous: bool) -> datetime:
+    # 正向找严格晚于参考时间的下一档，反向找不晚于参考时间的最后一档。
     minutes, hours, dom_values, month_values, dow_values = parse_cron(expression)
     dom_unrestricted = expression.split()[2] == "*"
     dow_unrestricted = expression.split()[4] == "*"
     tz = ZoneInfo(timezone)
-    cursor = _as_utc(after).astimezone(tz)
-    day = cursor.date()
-    sorted_hours = sorted(hours)
-    sorted_minutes = sorted(minutes)
+    cursor = _as_utc(reference)
+    day = cursor.astimezone(tz).date()
+    sorted_hours = sorted(hours, reverse=previous)
+    sorted_minutes = sorted(minutes, reverse=previous)
+    step = timedelta(days=-1 if previous else 1)
     for _ in range(_SEARCH_DAYS):
         if day.month in month_values and _day_matches(
             day, dom_values, dow_values, dom_unrestricted, dow_unrestricted
         ):
-            for hour in sorted_hours:
-                for minute in sorted_minutes:
-                    candidate = datetime.combine(day, time(hour, minute), tzinfo=tz)
-                    if candidate > cursor:
-                        return candidate.astimezone(UTC)
-        day += timedelta(days=1)
+            for hour, minute in product(sorted_hours, sorted_minutes):
+                candidate = datetime.combine(day, time(hour, minute), tzinfo=tz).astimezone(UTC)
+                if (candidate <= cursor) == previous:
+                    return candidate
+        day += step
     raise CronExpressionError("cron expression has no occurrence within five years")
 
 
@@ -146,9 +152,12 @@ async def schedule_due_pipeline_tasks(
                     task.schedule, task.timezone, after=now
                 )
                 continue
-            upcoming = next_cron_run(
-                task.schedule, task.timezone, after=_as_utc(task.next_run_at)
-            )
+            due = _as_utc(task.next_run_at)
+            upcoming = next_cron_run(task.schedule, task.timezone, after=due)
+            if upcoming <= _as_utc(now):
+                # 停机期间的多个时点只补最近一次，避免逐轮追赶并连续创建过期任务。
+                due = _cron_slot(task.schedule, task.timezone, now, previous=True)
+                upcoming = next_cron_run(task.schedule, task.timezone, after=now)
         except CronExpressionError:
             task.status = "paused"
             continue
@@ -161,7 +170,7 @@ async def schedule_due_pipeline_tasks(
                         task_id=task.id,
                         trigger_kind="scheduled",
                         status="queued",
-                        scheduled_for=task.next_run_at,
+                        scheduled_for=due,
                     )
                 )
                 task.next_run_at = upcoming
