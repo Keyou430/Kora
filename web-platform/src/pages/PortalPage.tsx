@@ -80,7 +80,8 @@ function mapPortal(data: EnterprisePortalResponse): PortalViewModel {
       .map((announcement, index) => {
         const item = asObject(announcement);
         const title = readString(item.title, readString(item.name, `公告 ${index + 1}`));
-        return { id: String(item.id ?? title), title };
+        const id = typeof item.id === "number" ? String(item.id) : readString(item.id).trim();
+        return { id: id || `announcement-${index}`, title };
       }),
     collaborators: readArray(data.collaborators)
       .slice(0, 5)

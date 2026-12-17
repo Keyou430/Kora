@@ -59,6 +59,22 @@ function createService(
 }
 
 describe("PortalPage", () => {
+  it("keeps same-title announcements distinct when IDs are malformed", async () => {
+    const cache = createCache();
+    const data = await createService().getPortal();
+    const announcements = [2, "notice-3", {}, null, ""].map(id => ({ id, title: "会议" }));
+    const service = createService({ getPortal: async () => ({ ...data, announcements }) });
+
+    render(<PortalPage cache={cache} organizationId={7} service={service} />);
+
+    expect(await screen.findAllByText("会议")).toHaveLength(5);
+    const ids = cache.set.mock.calls[0][2].announcements.map((item: { id: string }) => item.id);
+    expect(ids.slice(0, 2)).toEqual(["2", "notice-3"]);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids).not.toContain("[object Object]");
+    expect(ids).not.toContain("");
+  });
+
   it("loads portal data into an organization-scoped cache", async () => {
     const cache = createCache();
     const service = createService();
