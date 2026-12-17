@@ -7,6 +7,8 @@ import { InboxPage } from "../pages/InboxPage";
 import { ChatPage } from "../pages/ChatPage";
 import { PortalPage } from "../pages/PortalPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
+import { OfficeIcon } from "../pages/OfficeIcon";
+import { OfficeDialog } from "../pages/officeUi";
 import { Brand } from "../pages/OfficeArt";
 import { BusinessPage } from "../pages/BusinessPage";
 import { OfficeAssistant } from "../pages/OfficeAssistant";
@@ -17,8 +19,17 @@ import { appRoutes } from "./routes";
 import { useCommand, useOfficeQuery } from "../pages/officeHooks";
 import "./office.css";
 import "./workspace.css";
+import "./officeNavigation.css";
+import "./officeTasks.css";
 
 const MessagesPage = lazy(async () => ({ default: (await import("../pages/MessagesPage")).MessagesPage }));
+
+const navigationGroups = [
+  { label: "个人办公", ids: ["portal", "inbox", "office", "messages"] },
+  { label: "业务与协作", ids: ["services", "projects", "calendar", "insights"] },
+  { label: "知识与助手", ids: ["library", "assistant", "chat"] },
+  { label: "管理", ids: ["organization", "systems", "access"] },
+];
 
 type Props = { runtime: AppRuntime; route: string; reviewId?: string };
 export function OfficeShell({ runtime, route, reviewId }: Props) {
@@ -79,6 +90,7 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   const org = user.organization_id;
   const [revision, bump] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => sessionStorage.getItem("kora:nav-collapsed") === "1");
   const cmd = useCommand();
   useEffect(() => {
     const changed = () => {
@@ -107,15 +119,36 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   const canReassign = user.permissions.includes("office:reassign");
   const admin = user.permissions.includes("org:admin");
   const draftKey="kora:draft:"+org+":"+user.membership_id;
-  const navigation = officeAllowed
-    ? ["portal","inbox","office","messages","services","projects","calendar","library","assistant","chat","insights","organization"]
-    : ["chat"];
-  const links = navigation
-    .flatMap(id=>appRoutes.filter(r=>r.id===id&&r.permissions.every(p=>user.permissions.includes(p))))
-    .concat(officeAllowed ? specialLinks.flatMap(id=>appRoutes.filter(r=>r.id===id)) : []);
-  const canOpen=links.some(item=>item.id===route);
+  // 两端共用授权结果，特殊入口仍按原有的角色和权限组合判断。
+  const groups = navigationGroups.map(({ label, ids }) => ({
+    label,
+    links: ids.flatMap(id => appRoutes.filter(r => {
+      if (r.id !== id || (!officeAllowed && id !== "chat")) return false;
+      if (id === "systems" || id === "access") return specialLinks.includes(id);
+      return r.permissions.every(permission => user.permissions.includes(permission));
+    })),
+  })).filter(group => group.links.length);
+  const canOpen = groups.some(group => group.links.some(link => link.id === route));
+  const hasMore = groups.length > 1;
+  function navigation(sheet = false) {
+    return groups.map(({ label, links }) => (
+      <div className="hx-nav-group" key={label} data-main={label === groups[0].label}>
+        <span className="hx-nav-heading">{label}</span>
+        {links.map(({ id, label: text, path }) => {
+          const name = id === "portal" ? "工作台" : id === "organization" ? "组织管理" : text;
+          return (
+            <a href={path} key={id} title={name} aria-label={name} aria-current={route === id ? "page" : undefined}>
+              <OfficeIcon id={id}/><span className="hx-nav-text">{name}</span>
+              {!sheet && (id === "inbox" || id === "messages") &&
+                <Counter key={revision} service={service} source={id} />}
+            </a>
+          );
+        })}
+      </div>
+    ));
+  }
   return (
-    <div className="hx hx-workspace">
+    <div className={"hx hx-workspace" + (collapsed ? " hx-collapsed" : "")}>
       <div className="hx-top">
         <Brand />
         <select
@@ -137,9 +170,12 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           ))}
         </select>
         {officeAllowed&&!cmd.pending&&<SearchBox service={service}/>}
-        <b>{user.username}</b>
-        <button disabled={cmd.pending} onClick={() => cmd.run(async() => {sessionStorage.removeItem(draftKey);await auth.store.logout()})}>
-          退出
+        <div className="hx-person" title={user.username}>
+          <span aria-hidden="true">{Array.from(user.username)[0]?.toUpperCase()}</span>
+          <b>{user.username}</b>
+        </div>
+        <button className="hx-icon-btn" title="退出" aria-label="退出" disabled={cmd.pending} onClick={() => cmd.run(async() => {sessionStorage.removeItem(draftKey);await auth.store.logout()})}>
+          <OfficeIcon id="logout"/>
         </button>
       </div>
       {cmd.error && <p role="alert">{cmd.error}</p>}
@@ -149,18 +185,23 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
         <p>正在切换身份…</p>
       ) : (
         <>
-          <nav aria-label="办公应用" className={menuOpen ? "hx-menu-open" : undefined}>
-            <button type="button" className="hx-menu-toggle" aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? "收起应用" : "全部应用"}</button>
-            {links.map(({id, label}) => (
-              <a href={"/" + id} key={id} aria-current={route === id ? "page" : undefined}>
-                <NavIcon id={id}/>{id==="portal"?"工作台":id==="organization"?"组织管理":label}
-                {id === "inbox" || id === "messages" ? (
-                  <Counter key={revision} service={service} source={id} />
-                ) : null}
-              </a>
-            ))}
+          <nav aria-label="办公应用" className="hx-navigation">
+            {navigation()}
+            <button type="button" className="hx-collapse" aria-label={collapsed ? "展开导航" : "收起导航"}
+              title={collapsed ? "展开导航" : "收起导航"} onClick={() => {
+                sessionStorage.setItem("kora:nav-collapsed", collapsed ? "0" : "1");
+                setCollapsed(!collapsed);
+              }}>
+              <OfficeIcon id={collapsed ? "expand" : "collapse"}/><span className="hx-nav-text">收起导航</span>
+            </button>
+            {hasMore && <button type="button" className="hx-menu-toggle" aria-expanded={menuOpen}
+              aria-label="全部应用" onClick={() => setMenuOpen(true)}>
+              <OfficeIcon id="more"/>全部
+            </button>}
           </nav>
+          {menuOpen && <OfficeDialog title="全部应用" onDismiss={() => setMenuOpen(false)}>
+            <div className="hx-all-apps">{navigation(true)}</div>
+          </OfficeDialog>}
           <div className="hx-content">
           {!canOpen?<p role="alert">当前身份没有此应用的访问权限</p>:<>
           {route === "chat" && (
@@ -215,25 +256,6 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
       )}
     </div>
   );
-}
-function NavIcon({id}:{id:string}){
-  const paths:Record<string,string>={
-    portal:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-    inbox:"M20 12v8H4V4h12M8 10l4 4 10-11",
-    office:"M5 3h10l4 4v14H5zM9 11h6M9 15h5M14 3v5h5",
-    messages:"M3 4h18v13H9l-6 4zM8 9h8M8 13h5",
-    services:"M5 3h15v18H5zM9 3v18M13 8h4M13 12h4",
-    projects:"M3 6h7l2 2h9v12H3zM7 14h10",
-    calendar:"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h3",
-    library:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
-    chat:"M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
-    assistant:"M10 3l2.2 6.8L19 12l-6.8 2.2L10 21l-2.2-6.8L1 12l6.8-2.2zM19 2v6M16 5h6",
-    systems:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7M17.5 14v7",
-    access:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6",
-    insights:"M3 3v18h18M8 16v-5M13 16V5M18 16V8",
-    organization:"M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"
-  };
-  return <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>
 }
 function Counter({
   service,

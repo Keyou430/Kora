@@ -12,19 +12,6 @@ import { FinanceLedger } from "./FinanceLedger";
 type Props = { service: OfficeService; admin?: boolean; canReassign?: boolean };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 
-export function TemplateList() {
-  return (
-    <div className="hx-templates">
-      {Object.entries(templates).map(([k, v]) => (
-        <a key={k} href={"/office?new=" + k}>
-          {v}
-          <span aria-hidden="true">↗</span>
-        </a>
-      ))}
-    </div>
-  );
-}
-
 function Options({
   service,
   kind,

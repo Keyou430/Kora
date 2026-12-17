@@ -1,7 +1,7 @@
 body.react-route-active:has(.hx) #reactAppRoot {
   padding: 0;
   min-height: 100dvh;
-  background: #f4f7fc;
+  background: #f6f8fb;
   position: relative;
   z-index: 20;
 }
@@ -9,10 +9,19 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   display: none;
 }
 .hx {
-  --accent: #245bed;
-  color: #16233a;
+  --accent: #2458da;
+  --accent-soft: #edf3ff;
+  --ink: #182339;
+  --muted: #5b687f;
+  --line: #e3e8f0;
+  --surface: #fff;
+  --subtle: #f5f7fa;
+  --success: #0c715c;
+  --danger: #b32e2e;
+  --shadow: 0 2px 4px #1b354005, 0 1px 2px #1b354003;
+  color: var(--ink);
   font:
-    14px/1.65 "Segoe UI",
+    14px/1.55 "Segoe UI", "PingFang SC",
     "Microsoft YaHei",
     sans-serif;
   max-width: 1240px;
@@ -24,10 +33,13 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   margin: 0;
 }
 .hx h1 {
-  font-size: 26px;
+  font-size: 25px;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
 }
 .hx h2 {
-  font-size: 18px;
+  font-size: 17px;
+  font-weight: 650;
 }
 .hx h3 {
   font-size: 16px;
@@ -41,27 +53,29 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
 }
 .hx :is(input, button, select, textarea),
 .hx .hx-primary {
-  border: 1px solid #d8e1ef;
+  border: 1px solid #d6dee9;
   border-radius: 8px;
   background: white;
-  padding: 8px 13px;
+  padding: 8px 12px;
   font: inherit;
-  color: #24395b;
+  color: var(--ink);
   min-width: 0;
   max-width: 100%;
 }
 .hx button,
 .hx select {
   cursor: pointer;
+  font-weight: 500;
 }
 .hx button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.55;
 }
 .hx button:hover:not(:disabled),
 .hx button[aria-pressed="true"] {
   color: var(--accent);
-  border-color: var(--accent);
+  border-color: #afc5f8;
+  background: var(--accent-soft);
 }
 .hx .hx-primary,
 .hx button.hx-primary:hover:not(:disabled) {
@@ -70,6 +84,10 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   border-color: var(--accent);
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  justify-content: center;
+  font-weight: 600;
+  box-shadow: inset 0 1px #ffffff20, 0 2px 3px #1749ca17;
 }
 .hx-brand,
 .hx-top,
@@ -95,43 +113,39 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
 .hx-brand svg {
   width: 34px;
 }
-.hx-top b {
-  margin-left: auto;
+.hx button.hx-primary:hover:not(:disabled),
+.hx a.hx-primary:hover {
+  background: #194ac6;
+  text-decoration: none;
 }
-.hx nav {
-  gap: 6px;
-  margin: 0 0 20px;
+.hx :is(input, textarea, select):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #2458da1a;
 }
-.hx nav a {
-  color: #435774;
-  padding: 9px 18px;
-  border-radius: 9px;
-  font-weight: 500;
+.hx :is(input[type=checkbox], input[type=radio]) {
+  accent-color: var(--accent);
 }
-.hx nav a[aria-current] {
-  color: var(--accent);
-  background: #e0ebff;
-  font-weight: 600;
+.hx :is(a, button, input, select, textarea) {
+  transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 150ms;
 }
-.hx-hero {
-  isolation: isolate;
-  position: relative;
-  background: linear-gradient(108deg, #e3eeff, #e6f3ff 49%, #bedcff);
-  overflow: hidden;
-  border-radius: 16px;
-  padding: 30px;
-  margin-bottom: 20px;
+.hx button:active:not(:disabled) {
+  box-shadow: inset 0 1px 3px #1224451f;
 }
-.hx .hx-hero p {
-  margin: 6px 0 20px;
+.hx button.hx-icon-btn {
+  background: transparent;
+  border-color: transparent;
+  display: inline-grid;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  color: var(--muted);
 }
-.hx-sky {
-  width: 75%;
-  height: 100%;
-  position: absolute;
-  z-index: -1;
-  right: 0;
-  bottom: 0;
+.hx svg { flex-shrink: 0; }
+.hx :is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .hx-columns {
   display: grid;
@@ -140,10 +154,11 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   align-items: start;
 }
 .hx-card {
-  border-radius: 15px;
-  background: white;
-  border: 1px solid #e7ecf5;
-  padding: 22px 26px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 22px 24px;
   display: grid;
   gap: 16px;
   min-width: 0;
@@ -151,14 +166,18 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
 }
 .hx small,
 .hx p {
-  color: #526785;
+  color: var(--muted);
   white-space: pre-wrap;
+}
+.hx small {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .hx-title {
   justify-content: space-between;
 }
 .hx-row {
-  border-top: 1px solid #edf0f6;
+  border-top: 1px solid var(--line);
   padding: 15px 0 0;
 }
 .hx-row > :first-child:not(.hx-tag),
@@ -166,7 +185,7 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   flex: 1;
 }
 .hx-row a:not(:last-child) {
-  color: #1f3251;
+  color: var(--ink);
   font-weight: 600;
 }
 .hx-tag {
@@ -176,10 +195,13 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   font-size: 12px;
   border-radius: 6px;
 }
-.hx-tag.approval {
-  background: #fff3e3;
-  color: #9c5900;
+.hx-tag.approval, .hx-tag.flow, .hx-tag[data-status="processing"] {
+  background: #fff4df;
+  color: #895009;
 }
+.hx-tag[data-status="approved"] { background: #e6f6ee; color: var(--success); }
+.hx-tag[data-status="rejected"] { background: #fff0ee; color: var(--danger); }
+.hx-tag[data-status="draft"] { background: var(--subtle); color: var(--muted); }
 .hx-tag.reminder {
   background: #e2f8f0;
   color: #007660;
@@ -203,8 +225,9 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   resize: vertical;
 }
 .hx-step {
-  border-left: 3px solid #79a7ff;
-  padding: 4px 16px;
+  border-left: 2px solid #b3caf8;
+  padding: 6px 14px;
+  margin-block: 6px;
 }
 .hx [role="alert"] {
   color: #ae301d;
@@ -224,28 +247,8 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   .hx-columns {
     grid-template-columns: 1fr;
   }
-  .hx nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-  .hx nav a {
-    flex: none;
-    gap: 5px;
-    padding: 8px 10px;
-  }
-  .hx-top {
-    gap: 8px;
-  }
-  .hx-top select {
-    max-width: 42%;
-    padding: 6px;
-  }
-  .hx-top b {
-    max-width: 24%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .hx :is(button, select, input:not([type=radio], [type=checkbox]), .hx-primary) {
+    min-height: 44px;
   }
   .hx-brand {
     font-size: 18px;
@@ -258,21 +261,18 @@ body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
   .hx-card {
     padding: 16px;
   }
-  .hx-hero {
-    padding: 19px;
-  }
-  .hx-sky {
-    height: auto;
-    width: 330px;
-    right: -12px;
-    bottom: -6px;
-    max-width: 100%;
-  }
   .hx h1 {
     font-size: 21px;
   }
   .hx-row small {
     width: 100%;
     order: 4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx *, .hx *::before, .hx *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

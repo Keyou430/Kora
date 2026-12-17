@@ -1,8 +1,10 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import type { OfficeService } from "../api/services/officeService";
-import { OfficePage } from "./OfficePage";
+import { templates } from "./businessTypes";
+import { TemplateList } from "./ApplicationPicker";
+import { OfficePage, RequestDetail } from "./OfficePage";
 
 it("prevents double decisions and preserves notes after a conflict", async () => {
   const detail = {
@@ -25,4 +27,37 @@ it("prevents double decisions and preserves notes after a conflict", async () =>
   expect(await screen.findByRole("alert")).toHaveTextContent("状态已变更");
   expect(decide).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("审批意见")).toHaveValue("保留这条意见");
+});
+
+it("keeps every application route accessible by category or name", () => {
+  render(<TemplateList/>);
+  for (const [kind, name] of Object.entries(templates)) {
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/office?new=" + kind);
+  }
+  const input = screen.getByRole("searchbox", { name: "搜索申请类型" });
+  fireEvent.change(input, { target: { value: "  财务采购 " } });
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  fireEvent.change(input, { target: { value: "报销" } });
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/office?new=expense");
+  fireEvent.change(input, { target: { value: "不存在的模板" } });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("没有匹配的申请");
+});
+
+it("reports a rejected request to the queue only after the server accepts the decision", async () => {
+  const detail = {
+    id: 37, kind: "leave", status: "processing", current_step_id: 2,
+    steps: [], allowed_actions: ["approve", "reject", "back"],
+  };
+  const decide = vi.fn().mockResolvedValue({ ...detail, status: "rejected" });
+  const onDecided = vi.fn();
+  const service = { detail: vi.fn().mockResolvedValue(detail), decide } as unknown as OfficeService;
+  render(<RequestDetail service={service} requestId={37} onDecided={onDecided}/>);
+  const reject = await screen.findByRole("button", { name: "驳回" });
+  expect(reject).toBeDisabled();
+  expect(onDecided).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("审批意见"), { target: { value: "请补充交接日期" } });
+  fireEvent.click(reject);
+  await waitFor(() => expect(onDecided).toHaveBeenCalledWith("已驳回"));
+  expect(decide).toHaveBeenCalledWith(detail, "reject", "请补充交接日期");
 });

@@ -4,7 +4,8 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
-import { BusinessForm, TemplateList } from "./BusinessPage";
+import { BusinessForm } from "./BusinessPage";
+import { TemplateList } from "./ApplicationPicker";
 import { isBusiness, labels, displayField, titleOf, saveCsv } from "./businessTypes";
 
 const InterviewSchedule = lazy(async () => ({ default: (await import("./PeopleRecords")).InterviewSchedule }));
@@ -67,25 +68,27 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
           ))}
         </select>
       </label>
-      <label>
-        开始日期
-        <input
-          type="date"
-          required
-          value={form.start_date}
-          onChange={(e) => set({ ...form, start_date: e.target.value })}
-        />
-      </label>
-      <label>
-        结束日期
-        <input
-          type="date"
-          required
-          min={form.start_date}
-          value={form.end_date}
-          onChange={(e) => set({ ...form, end_date: e.target.value })}
-        />
-      </label>
+      <div className="hx-date-pair">
+        <label>
+          开始日期
+          <input
+            type="date"
+            required
+            value={form.start_date}
+            onChange={(e) => set({ ...form, start_date: e.target.value })}
+          />
+        </label>
+        <label>
+          结束日期
+          <input
+            type="date"
+            required
+            min={form.start_date}
+            value={form.end_date}
+            onChange={(e) => set({ ...form, end_date: e.target.value })}
+          />
+        </label>
+      </div>
       <label>
         申请事由
         <textarea
@@ -114,7 +117,7 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
   );
 }
 
-function Detail({ service, requestId }: { service: OfficeService; requestId: number }) {
+export function RequestDetail({ service, requestId, onDecided }: { service: OfficeService; requestId: number; onDecided?: (message: string) => void }) {
   const {
     value: r,
     error,
@@ -137,14 +140,15 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
     void cmd.run(async () => {
       await service.decide(r, action, comment);
       note("");
-      reload();
+      if (onDecided) onDecided(action === "reject" ? "已驳回" : action === "back" ? "已退回" : "已提交通过意见");
+      else reload();
     }, reload);
   }
   return (
     <section className="hx-card hx-form">
       <div className="hx-title">
         <h2>{r.applicant_name}的{titleOf(r.kind)}</h2>
-        <span className="hx-tag">{states[r.status]}</span>
+        <span className="hx-tag" data-status={r.status}>{states[r.status]}</span>
       </div>
       <small>
         {r.number}　{dateLabel(r.submitted_at ?? r.created_at)}
@@ -177,7 +181,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       )}
       {r.workflow?<FlowProgress row={r} service={service} reload={reload}/>:<h3>审批记录</h3>}
       {!r.workflow&&r.steps.map((s) => (
-        <div className="hx-step" key={s.id}>
+        <div className="hx-step hx-review-step" key={s.id} data-status={s.status}>
           <b>
             {s.step_order}　{s.reviewer_name} · {states[s.status]}
           </b>{" "}
@@ -205,7 +209,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
               退回模板指定节点
             </button>
           )}
-          <button disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
+          <button className="hx-reject" disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
             驳回
           </button>
           <button className="hx-primary" disabled={cmd.pending || (interview && !comment.trim())} onClick={() => decide("approve")}>
@@ -220,54 +224,51 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   );
 }
 function History({ service }: { service: OfficeService }) {
-  const [scope, select] = useState(new URLSearchParams(location.search).get("scope")==="handled"?"handled":"mine"),
-    [offset, page] = useState(0);
-  const { value, error, reload } = useOfficeQuery(
-    useCallback(() => service.requests(scope, offset), [service, scope, offset]),
-  );
+  const initial = new URLSearchParams(location.search).get("scope");
+  const [scope, select] = useState(initial === "handled" || initial === "new" ? initial : "mine");
   return (
     <section className="hx-card">
       <div className="hx-title">
         <h2>办事大厅</h2>
         <a href="/services">业务台账 ›</a>
       </div>
-      <TemplateList/>
-      <div className="hx-actions">
-        {["mine", "handled"].map((s, i) => (
-          <button
-            key={s}
-            aria-pressed={scope === s}
-            onClick={() => {
-              select(s);
-              page(0);
-            }}
-          >
-            {i ? "已办理" : "我发起的"}
-          </button>
-        ))}
+      <div className="hx-switch" role="group" aria-label="办事视图">
+        {Object.entries({ new: "发起申请", mine: "我发起的", handled: "已办理" }).map(([key, title]) =>
+          <button key={key} aria-pressed={scope === key} onClick={() => {
+            select(key);
+            history.replaceState(history.state, "", "/office?scope=" + key);
+          }}>{title}</button>
+        )}
       </div>
-      {!value ? (
-        <Feedback error={error} reload={reload} />
-      ) : (
-        <>
-          {!value.items.length && <p>暂无申请</p>}
-          {value.items.map((r) => (
-            <div key={r.id} className="hx-row">
-              <a href={"/office?requestId=" + r.id}>
-                {r.applicant_name} · {isBusiness(r.kind)?titleOf(r.kind):categories[r.leave_type??""]+"　"+r.start_date+" 至 "+r.end_date}
-              </a>
-              <small>{r.number}</small>
-              <span className="hx-tag">{states[r.status]}</span>
-            </div>
-          ))}
-          <Pager offset={offset} total={value.total} change={page} />
-        </>
-      )}
+      {scope === "new" ? <TemplateList/> : <RequestHistory key={scope} service={service} scope={scope}/>}
     </section>
   );
 }
+
+function RequestHistory({ service, scope }: { service: OfficeService; scope: string }) {
+  const [offset, page] = useState(0);
+  const { value, error, reload } = useOfficeQuery(
+    useCallback(() => service.requests(scope, offset), [service, scope, offset]),
+  );
+  if (!value) return <Feedback error={error} reload={reload} />;
+  return (
+    <>
+      {!value.items.length && <p>暂无申请</p>}
+      {value.items.map((r) => (
+        <div key={r.id} className="hx-row">
+          <a href={"/office?requestId=" + r.id}>
+            {r.applicant_name} · {isBusiness(r.kind)?titleOf(r.kind):categories[r.leave_type??""]+"　"+r.start_date+" 至 "+r.end_date}
+          </a>
+          <small>{r.number}</small>
+          <span className="hx-tag" data-status={r.status}>{states[r.status]}</span>
+        </div>
+      ))}
+      <Pager offset={offset} total={value.total} change={page} />
+    </>
+  );
+}
 export function OfficePage({ service, requestId, draftKey }: Props) {
-  if (requestId) return <Detail key={requestId} service={service} requestId={requestId} />;
+  if (requestId) return <RequestDetail key={requestId} service={service} requestId={requestId} />;
   const query=new URLSearchParams(window.location.search);
   const kind=query.get("new")??"";
   if(isBusiness(kind))return <BusinessForm kind={kind} service={service}/>;

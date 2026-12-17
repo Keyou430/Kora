@@ -130,3 +130,24 @@ describe("PortalPage", () => {
     expect(within(todos).getByRole("button", { name: "完成 审批合同" })).toBeDisabled();
   });
 });
+
+it("keeps the active queue separate from submitted and handled requests", async () => {
+  const user = userEvent.setup();
+  const requests = vi.fn().mockResolvedValue({ items: [] });
+  const office = {
+    inbox: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    requests,
+  } as unknown as OfficeService;
+  render(<PortalPage cache={createCache()} organizationId={7} service={createService()} office={office}/>);
+  await screen.findByText("暂无待办");
+  expect(requests).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "快速请假" })).toHaveAttribute("href", "/office?new=leave");
+  expect(screen.queryByLabelText("组织管理快捷入口")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "我发起的" }));
+  await screen.findByText("暂无个人申请");
+  expect(requests).toHaveBeenLastCalledWith("mine", 0);
+  await user.click(screen.getByRole("button", { name: "已办理" }));
+  await screen.findByText("暂无已办理记录");
+  expect(requests).toHaveBeenLastCalledWith("handled", 0);
+  expect(screen.getByRole("link", { name: "查看全部记录" })).toHaveAttribute("href", "/office?scope=handled");
+});

@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { OfficeService, OfficeRequest } from "../api/services/officeService";
 import { titleOf } from "./businessTypes";
 import { useOfficeQuery, states, dateLabel } from "./officeHooks";
 import { OperationsMetrics } from "./OperationsMetrics";
+import { OfficeIcon } from "./OfficeIcon";
 import { Feedback } from "./officeUi";
 type Props = { service: OfficeService };
 
@@ -15,36 +16,48 @@ function ProgressRows({ items }: { items: OfficeRequest[] }) {
             {row.applicant_name} · {titleOf(row.kind)}
           </a>
           <small>{dateLabel(row.completed_at ?? row.submitted_at ?? row.created_at)}</small>
-          <span className="hx-tag">{states[row.status]}</span>
+          <span className="hx-tag" data-status={row.status}>{states[row.status]}</span>
         </div>
       ))}
     </>
   );
 }
 
-export function Progress({ service }: Props) {
+export function Progress({ service, scope }: Props & {scope: "mine" | "handled"}) {
   const { value, error, reload } = useOfficeQuery(
-    useCallback(() => service.requests("mine", 0), [service]),
+    useCallback(() => service.requests(scope, 0), [service, scope]),
   );
+  if (!value) return <Feedback error={error} reload={reload}/>;
   return (
-    <section className="hx-card">
-      <div className="hx-title">
-        <h2>最近申请</h2>
-        <a href="/office">我发起的 ›</a>
-      </div>
-      {!value ? (
-        <Feedback error={error} reload={reload} />
-      ) : value.items.length ? (
-        <ProgressRows items={value.items.slice(0, 5)} />
-      ) : (
-        <p>还没有申请，提交后可在这里查看进度。</p>
-      )}
-    </section>
+    <div className="hx-preview">
+      {value.items.length ? <ProgressRows items={value.items.slice(0, 5)}/> :
+        <p className="hx-empty"><OfficeIcon id="office"/>{scope === "mine" ? "暂无个人申请" : "暂无已办理记录"}</p>}
+      <a className="hx-all" href={"/office?scope=" + scope}>查看全部记录 <OfficeIcon id="arrow"/></a>
+    </div>
   );
 }
 export function SearchBox({ service }: Props) {
   const [q, setQuery] = useState("");
   const [term, search] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" ||
+          event.altKey || event.isComposing || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      input.current?.focus();
+      input.current?.select();
+    }
+    function dismissOutside(event: PointerEvent) {
+      if (!input.current?.closest(".hx-search")?.contains(event.target as Node)) search("");
+    }
+    window.addEventListener("keydown", focusSearch);
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => {
+      window.removeEventListener("keydown", focusSearch);
+      document.removeEventListener("pointerdown", dismissOutside);
+    };
+  }, []);
   const data = useOfficeQuery(
     useCallback(
       () => (term ? service.search(term) : Promise.resolve({ items: [] })),
@@ -55,8 +68,9 @@ export function SearchBox({ service }: Props) {
   return (
     <div
       className="hx-search"
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) search(""); }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") search("");
+        if (e.key === "Escape") { e.preventDefault(); search(""); input.current?.focus(); }
       }}
     >
       <form
@@ -67,8 +81,11 @@ export function SearchBox({ service }: Props) {
           data.reload();
         }}
       >
+        <OfficeIcon id="search"/>
         <input
+          ref={input}
           type="search"
+          aria-keyshortcuts="Control+k Meta+k"
           value={q}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -78,7 +95,7 @@ export function SearchBox({ service }: Props) {
           aria-label="搜索申请"
           maxLength={64}
         />
-        <button type="submit" disabled={!q.trim()}>搜索</button>
+        {!q.trim() ? <kbd>Ctrl K</kbd> : <button type="submit">搜索</button>}
       </form>
       {term && (
         <section className="hx-card">
