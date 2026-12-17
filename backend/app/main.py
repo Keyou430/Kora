@@ -3,16 +3,19 @@ from contextlib import asynccontextmanager
 from contextlib import suppress
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.encoders import jsonable_encoder
 
+from app.auth.route_scope import enforce_declaration
 from app.config import get_settings
 from app.database import SessionLocal, engine
 from app.routers import (
+    access,
+    systems,
     audit,
     auth,
     chat,
@@ -24,6 +27,11 @@ from app.routers import (
     experience,
     memory,
     office,
+    office_business,
+    office_operations,
+    office_notifications,
+    office_supply,
+    office_settings,
     organization,
     pipeline,
     portal,
@@ -86,6 +94,7 @@ def docs_urls(expose: bool) -> dict[str, str | None]:
 
 
 app = FastAPI(
+    dependencies=[Depends(enforce_declaration)],
     title=settings.app_name,
     version="0.1.0",
     description=(
@@ -115,6 +124,9 @@ async def http_exception_handler(_request: Request, exc: StarletteHTTPException)
     elif exc.status_code == 422 and exc.detail == "content_type_not_allowed":
         code = "content_type_not_allowed"
         message = "Uploaded content type is not allowed"
+    elif exc.status_code == 409 and (exc.headers or {}).get("X-Office-Conflict") == "configuration":
+        code = "approval_configuration"
+        message = str(exc.detail)
     else:
         code = f"http_{exc.status_code}"
         message = str(exc.detail)
@@ -185,6 +197,8 @@ async def ready() -> JSONResponse:
 
 for route in (
     auth.router,
+    access.router,
+    systems.router,
     portal.enterprise_router,
     portal.dashboard_router,
     organization.router,
@@ -200,6 +214,11 @@ for route in (
     skills.router,
     memory.router,
     office.router,
+    office_business.router,
+    office_operations.router,
+    office_notifications.router,
+    office_supply.router,
+    office_settings.router,
     projects.router,
     reminders.router,
     pipeline.router,

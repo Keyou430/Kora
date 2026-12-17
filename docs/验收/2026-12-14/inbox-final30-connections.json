@@ -1,0 +1,24 @@
+{
+  "workers": 30,
+  "samples": 127,
+  "stats": {
+    "xact_commit": 9789,
+    "deadlocks": 0,
+    "temp_bytes": 1400000,
+    "sessions": 32,
+    "active_time": 1127601.026,
+    "idle_in_transaction_time": 8664325.573
+  },
+  "mean": {
+    "sessions": 30.94,
+    "active": 1.87,
+    "idle_tx": 24.9,
+    "locks": 0.02
+  },
+  "peak": {
+    "sessions": 31,
+    "active": 30,
+    "idle_tx": 31,
+    "locks": 2
+  }
+}

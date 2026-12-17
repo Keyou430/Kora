@@ -29,6 +29,22 @@ FORM = dict(
 )
 
 
+def office_client(client, headers):
+    async def api(i, path, body=None, method=None, key=None, expect=200):
+        response = await client.request(
+            method or ("GET" if body is None else "POST"),
+            "/api/office" + path,
+            json=body,
+            headers={**headers[i], "Idempotency-Key": key or uuid4().hex},
+        )
+        if expect is None:
+            return response
+        assert response.status_code == expect, response.text
+        return response.json()
+
+    return api
+
+
 async def build_team(factory, client):
     password = secrets.token_urlsafe(20)
     names = ["employee", "manager", "director", "substitute", "operator", "visitor"]
@@ -101,17 +117,7 @@ async def build_team(factory, client):
             token = await issue_token_pair(db, member.user_id, org)
             headers.append({"Authorization": "Bearer " + token.access_token})
 
-    async def api(i, path, body=None, method=None, key=None, expect=200):
-        response = await client.request(
-            method or ("GET" if body is None else "POST"),
-            "/api/office" + path,
-            json=body,
-            headers={**headers[i], "Idempotency-Key": key or uuid4().hex},
-        )
-        if expect is None:
-            return response
-        assert response.status_code == expect, response.text
-        return response.json()
+    api = office_client(client, headers)
 
     async def submit():
         draft = await api(0, "/requests", FORM, expect=201)

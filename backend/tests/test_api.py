@@ -483,14 +483,21 @@ async def test_chat_stream_forces_runner_cleanup_after_completion(
     assert cleaned == [session.json()["hermes_session_id"]]
 
 
+def admission_events(monkeypatch):
+    # 每个并发用例使用独立事件循环，不能复用已在上一轮竞争中绑定的异步锁。
+    monkeypatch.setattr(chat_router, "_run_admission_lock", asyncio.Lock())
+    create_entered = asyncio.Event()
+    release_create = asyncio.Event()
+    return create_entered, release_create
+
+
 @pytest.mark.asyncio
 async def test_chat_session_admission_serializes_concurrent_run_creation(
     client: AsyncClient,
     admin_headers: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    create_entered = asyncio.Event()
-    release_create = asyncio.Event()
+    create_entered, release_create = admission_events(monkeypatch)
     release_stream = asyncio.Event()
     create_calls = 0
 
@@ -543,8 +550,7 @@ async def test_chat_stop_waits_for_admission_cleanup_before_allowing_next_messag
     admin_headers: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    create_entered = asyncio.Event()
-    release_create = asyncio.Event()
+    create_entered, release_create = admission_events(monkeypatch)
     create_calls = 0
 
     class BlockingHermesClient:
@@ -615,8 +621,7 @@ async def test_chat_stop_serializes_admission_marker_update_with_run_promotion(
     admin_headers: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    create_entered = asyncio.Event()
-    release_create = asyncio.Event()
+    create_entered, release_create = admission_events(monkeypatch)
     stop_marked = asyncio.Event()
     release_stop_write = asyncio.Event()
     release_stream = asyncio.Event()

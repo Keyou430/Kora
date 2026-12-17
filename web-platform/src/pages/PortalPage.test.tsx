@@ -9,7 +9,7 @@ import type { OfficeService } from "../api/services/officeService";
 it("drops responses from the previous company and never merges legacy todos", async ()=>{
   let finish!: (value:unknown)=>void;
   const inbox=vi.fn().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValue({items:[],total:0});
-  const office={inbox} as unknown as OfficeService;
+  const office={inbox,requests:vi.fn().mockResolvedValue({items:[]})} as unknown as OfficeService;
   const props={service:createService(),cache:createCache(),office};
   const {rerender}=render(<PortalPage {...props} organizationId={7}/>);
   await waitFor(()=>expect(inbox).toHaveBeenCalledTimes(1));
@@ -59,6 +59,22 @@ function createService(
 }
 
 describe("PortalPage", () => {
+  it("keeps same-title announcements distinct when IDs are malformed", async () => {
+    const cache = createCache();
+    const data = await createService().getPortal();
+    const announcements = [2, "notice-3", {}, null, ""].map(id => ({ id, title: "会议" }));
+    const service = createService({ getPortal: async () => ({ ...data, announcements }) });
+
+    render(<PortalPage cache={cache} organizationId={7} service={service} />);
+
+    expect(await screen.findAllByText("会议")).toHaveLength(5);
+    const ids = cache.set.mock.calls[0][2].announcements.map((item: { id: string }) => item.id);
+    expect(ids.slice(0, 2)).toEqual(["2", "notice-3"]);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids).not.toContain("[object Object]");
+    expect(ids).not.toContain("");
+  });
+
   it("loads portal data into an organization-scoped cache", async () => {
     const cache = createCache();
     const service = createService();
@@ -129,4 +145,25 @@ describe("PortalPage", () => {
     expect(await screen.findByText("没有企业门户访问权限")).toBeInTheDocument();
     expect(within(todos).getByRole("button", { name: "完成 审批合同" })).toBeDisabled();
   });
+});
+
+it("keeps the active queue separate from submitted and handled requests", async () => {
+  const user = userEvent.setup();
+  const requests = vi.fn().mockResolvedValue({ items: [] });
+  const office = {
+    inbox: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    requests,
+  } as unknown as OfficeService;
+  render(<PortalPage cache={createCache()} organizationId={7} service={createService()} office={office}/>);
+  await screen.findByText("暂无待办");
+  expect(requests).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "快速请假" })).toHaveAttribute("href", "/office?new=leave");
+  expect(screen.queryByLabelText("组织管理快捷入口")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "我发起的" }));
+  await screen.findByText("暂无个人申请");
+  expect(requests).toHaveBeenLastCalledWith("mine", 0);
+  await user.click(screen.getByRole("button", { name: "已办理" }));
+  await screen.findByText("暂无已办理记录");
+  expect(requests).toHaveBeenLastCalledWith("handled", 0);
+  expect(screen.getByRole("link", { name: "查看全部记录" })).toHaveAttribute("href", "/office?scope=handled");
 });

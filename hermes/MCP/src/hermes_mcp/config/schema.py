@@ -36,7 +36,7 @@ class SandboxConfig(BaseModel):
         "python", "node", "echo", "cat", "ls", "dir",
         "head", "tail", "wc", "grep", "sort", "uniq", "cut", "tr",
     ])
-    allowed_directories: list[str] = Field(default_factory=lambda: ["./data", "/tmp/hermes"])
+    allowed_directories: list[str] = Field(default_factory=lambda: ["./data"])
     default_timeout: float = 30.0
     max_output_bytes: int = 1_048_576  # 1 MB
 
@@ -46,7 +46,7 @@ class FileOpsConfig(BaseModel):
 
     max_file_size: int = 10_485_760  # 10 MB
     allowed_directories: list[str] = Field(default_factory=lambda: [
-        ".", "./data", "/tmp/hermes",
+        ".", "./data",
     ])
 
 

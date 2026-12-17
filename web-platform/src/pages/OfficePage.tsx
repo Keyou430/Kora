@@ -1,22 +1,33 @@
-import { useCallback, useState } from "react";
+import { FlowProgress } from "./FlowProgress";
+import { submitAfterPreview } from "./flowPreview";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { OfficeRequest, OfficeService, Leave } from "../api/services/officeService";
 import { dateLabel, states, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, Pager } from "./officeUi";
+import { BusinessForm } from "./BusinessPage";
+import { TemplateList } from "./ApplicationPicker";
+import { isBusiness, labels, displayField, titleOf, saveCsv } from "./businessTypes";
 
-type Props = { service: OfficeService; requestId?: number };
+const InterviewSchedule = lazy(async () => ({ default: (await import("./PeopleRecords")).InterviewSchedule }));
+
+type Props = { service: OfficeService; requestId?: number; draftKey?:string };
+const registerTabs: Record<string, string> = {
+  onboard: "personnel", regularize: "personnel", transfer: "personnel", offboard: "personnel",
+  expense: "finance", vacancy: "recruit", candidate: "recruit",
+};
 const categories: Record<string, string> = {
   annual: "年假",
   personal: "事假",
   sick: "病假",
   compensatory: "调休",
 };
-function Form({ service, original }: { service: OfficeService; original?: OfficeRequest }) {
+function Form({ service, original, initialReason }: { service: OfficeService; original?: OfficeRequest; initialReason?:string }) {
   const [draft, save] = useState(original?.status === "draft" ? original : undefined);
   const [form, set] = useState<Leave>({
     leave_type: original?.leave_type ?? "annual",
     start_date: original?.start_date ?? "",
     end_date: original?.end_date ?? "",
-    reason: original?.reason ?? "",
+    reason: original?.reason ?? initialReason ?? "",
   });
   const [stale, setStale] = useState(false);
   const cmd = useCommand();
@@ -28,7 +39,7 @@ function Form({ service, original }: { service: OfficeService; original?: Office
           ? await service.edit(draft, form)
           : await service.create(form, original?.id);
         save(row);
-        if (send) await service.submit(row);
+        if (send && !(await submitAfterPreview(service,row)))return;
         window.location.assign("/office?requestId=" + row.id);
       },
       () => setStale(true),
@@ -42,7 +53,8 @@ function Form({ service, original }: { service: OfficeService; original?: Office
         persist(true);
       }}
     >
-      <h2>请假申请</h2>
+      <div className="hx-title"><h2>请假申请</h2><a href="/office">返回办事大厅</a></div>
+      {initialReason&&<p>来自智能助手的草稿，请核对事由和日期后再提交。</p>}
       <label>
         假期类型
         <select
@@ -56,25 +68,27 @@ function Form({ service, original }: { service: OfficeService; original?: Office
           ))}
         </select>
       </label>
-      <label>
-        开始日期
-        <input
-          type="date"
-          required
-          value={form.start_date}
-          onChange={(e) => set({ ...form, start_date: e.target.value })}
-        />
-      </label>
-      <label>
-        结束日期
-        <input
-          type="date"
-          required
-          min={form.start_date}
-          value={form.end_date}
-          onChange={(e) => set({ ...form, end_date: e.target.value })}
-        />
-      </label>
+      <div className="hx-date-pair">
+        <label>
+          开始日期
+          <input
+            type="date"
+            required
+            value={form.start_date}
+            onChange={(e) => set({ ...form, start_date: e.target.value })}
+          />
+        </label>
+        <label>
+          结束日期
+          <input
+            type="date"
+            required
+            min={form.start_date}
+            value={form.end_date}
+            onChange={(e) => set({ ...form, end_date: e.target.value })}
+          />
+        </label>
+      </div>
       <label>
         申请事由
         <textarea
@@ -84,7 +98,7 @@ function Form({ service, original }: { service: OfficeService; original?: Office
           onChange={(e) => set({ ...form, reason: e.target.value })}
         />
       </label>
-      <p>按自然日申请，审批人由所在公司的主管关系确定。</p>
+      <p>按自然日申请，办理流程由当前公司的配置确定。</p>
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {draft && <a href={"/office?requestId=" + draft.id}>查看已保存草稿</a>}
       <div className="hx-actions">
@@ -95,7 +109,7 @@ function Form({ service, original }: { service: OfficeService; original?: Office
         >
           保存草稿
         </button>
-        <button className="hx-primary" disabled={stale || cmd.pending || !form.reason.trim()}>
+        <button type="submit" className="hx-primary" disabled={stale || cmd.pending || !form.reason.trim()}>
           提交申请
         </button>
       </div>
@@ -103,43 +117,75 @@ function Form({ service, original }: { service: OfficeService; original?: Office
   );
 }
 
-function Detail({ service, requestId }: { service: OfficeService; requestId: number }) {
+const decisionMessages: Record<string, string> = {
+  approve: "已提交通过意见", reject: "已驳回", back: "已退回",
+};
+
+export function RequestDetail({ service, requestId, onDecided }: Readonly<{ service: OfficeService; requestId: number; onDecided?: (message: string) => void }>) {
   const {
     value: r,
     error,
     reload,
   } = useOfficeQuery(useCallback(() => service.detail(requestId), [service, requestId]));
+  const [downloaded, setDownloaded] = useState(false);
+  const [urgeNotice, setUrgeNotice] = useState("");
   const [comment, note] = useState(""),
     [again, resubmit] = useState(false);
   const cmd = useCommand();
   if (!r) return <Feedback error={error} reload={reload} />;
-  if (r.status === "draft" || again) return <Form service={service} original={r} />;
+  if (r.status === "draft" || again) return isBusiness(r.kind)
+    ? <BusinessForm service={service} original={r} kind={r.kind}/>
+    : <Form service={service} original={r} />;
+  const registerTab = registerTabs[r.kind] ?? r.kind;
+  const interview = r.kind === "candidate" && r.current_step_id === r.steps[0]?.id;
   const can = r.allowed_actions.includes("approve");
   function decide(action: string) {
     if (!r) return;
     void cmd.run(async () => {
       await service.decide(r, action, comment);
       note("");
-      reload();
+      if (onDecided) onDecided(decisionMessages[action]);
+      else reload();
     }, reload);
   }
   return (
     <section className="hx-card hx-form">
       <div className="hx-title">
-        <h2>{r.applicant_name}的请假申请</h2>
-        <span className="hx-tag">{states[r.status]}</span>
+        <h2>{r.applicant_name}的{titleOf(r.kind)}</h2>
+        <span className="hx-tag" data-status={r.status}>{states[r.status]}</span>
       </div>
       <small>
         {r.number}　{dateLabel(r.submitted_at ?? r.created_at)}
       </small>
       {r.previous_id && <a href={"/office?requestId=" + r.previous_id}>原申请 #{r.previous_id}</a>}
-      <b>
-        {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
-      </b>
+      {isBusiness(r.kind) || r.kind === "data_export" ? <div className="hx-fields">
+        {Object.entries(r.fields??{}).filter(([key])=>labels[key]).map(([key,value])=><div key={key}><small>{labels[key]}</small><b>{displayField(key,value)}</b></div>)}
+        {["repair","asset","finance","attendance","personnel","supervision","training","recruit","purchase","care"].includes(registerTab)&&<a href={"/services?tab="+registerTab}>查看业务台账 ›</a>}
+      </div> : <b>{categories[r.leave_type??""]}　{r.start_date} 至 {r.end_date}</b>}
       <p>{r.reason}</p>
-      <h3>审批记录</h3>
-      {r.steps.map((s) => (
-        <div className="hx-step" key={s.id}>
+      {r.allowed_actions.includes("download") && <div>
+        <button type="button" disabled={cmd.pending || downloaded} onClick={() => void cmd.run(async () => {
+          saveCsv(await service.downloadExport(r.id), "业务明细.csv");
+          setDownloaded(true);
+        })}>{downloaded ? "已下载" : "下载业务明细"}</button>
+        <small>　批准后 24 小时内限下载一次</small>
+      </div>}
+      {interview && can && <Suspense fallback={null}><InterviewSchedule row={r} service={service} reload={reload} /></Suspense>}
+      {r.allowed_actions.includes("onboard") && (
+        <a className="hx-primary" href={`/office?new=onboard&candidate=${r.id}&position=${r.fields.position_id}`}>办理入职登记</a>
+      )}
+      {r.allowed_actions.includes("urge") && (
+        <div className="hx-actions">
+          <button disabled={cmd.pending} onClick={() => void cmd.run(async () => {
+            const { notified } = await service.urge(r);
+            setUrgeNotice(notified ? `已提醒 ${notified} 名办理人` : "今日没有可重复催办的任务");
+          }, reload)}>催办反馈</button>
+          {urgeNotice && <output>{urgeNotice}</output>}
+        </div>
+      )}
+      {r.workflow?<FlowProgress row={r} service={service} reload={reload}/>:<h3>审批记录</h3>}
+      {!r.workflow&&r.steps.map((s) => (
+        <div className="hx-step hx-review-step" key={s.id} data-status={s.status}>
           <b>
             {s.step_order}　{s.reviewer_name} · {states[s.status]}
           </b>{" "}
@@ -150,7 +196,7 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {(can || !!comment) && (
         <label>
-          审批意见
+          {interview ? "面试评价（必填）" : "审批意见"}
           <textarea
             readOnly={!can}
             value={comment}
@@ -162,10 +208,15 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
       )}
       {can && (
         <div className="hx-actions">
-          <button disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
+          {r.allowed_actions.includes("back") && (
+            <button type="button" disabled={cmd.pending || !comment.trim()} onClick={() => decide("back")}>
+              退回模板指定节点
+            </button>
+          )}
+          <button className="hx-reject" disabled={cmd.pending || !comment.trim()} onClick={() => decide("reject")}>
             驳回
           </button>
-          <button className="hx-primary" disabled={cmd.pending} onClick={() => decide("approve")}>
+          <button className="hx-primary" disabled={cmd.pending || (interview && !comment.trim())} onClick={() => decide("approve")}>
             通过
           </button>
         </div>
@@ -177,56 +228,55 @@ function Detail({ service, requestId }: { service: OfficeService; requestId: num
   );
 }
 function History({ service }: { service: OfficeService }) {
-  const [scope, select] = useState("mine"),
-    [offset, page] = useState(0);
-  const { value, error, reload } = useOfficeQuery(
-    useCallback(() => service.requests(scope, offset), [service, scope, offset]),
-  );
+  const initial = new URLSearchParams(location.search).get("scope");
+  const [scope, setScope] = useState(initial === "handled" || initial === "new" ? initial : "mine");
   return (
     <section className="hx-card">
       <div className="hx-title">
         <h2>办事大厅</h2>
-        <a className="hx-primary" href="/office?new=leave">
-          ＋ 发起请假
-        </a>
+        <a href="/services">业务台账 ›</a>
       </div>
-      <div className="hx-actions">
-        {["mine", "handled"].map((s, i) => (
-          <button
-            key={s}
-            aria-pressed={scope === s}
-            onClick={() => {
-              select(s);
-              page(0);
-            }}
-          >
-            {i ? "已办理" : "我发起的"}
-          </button>
-        ))}
-      </div>
-      {!value ? (
-        <Feedback error={error} reload={reload} />
-      ) : (
-        <>
-          {!value.items.length && <p>暂无申请</p>}
-          {value.items.map((r) => (
-            <div key={r.id} className="hx-row">
-              <a href={"/office?requestId=" + r.id}>
-                {r.applicant_name} · {categories[r.leave_type]}　{r.start_date} 至 {r.end_date}
-              </a>
-              <small>{r.number}</small>
-              <span className="hx-tag">{states[r.status]}</span>
-            </div>
-          ))}
-          <Pager offset={offset} total={value.total} change={page} />
-        </>
-      )}
+      <fieldset className="hx-switch" aria-label="办事视图">
+        {Object.entries({ new: "发起申请", mine: "我发起的", handled: "已办理" }).map(([key, title]) =>
+          <button key={key} aria-pressed={scope === key} onClick={() => {
+            setScope(key);
+            history.replaceState(history.state, "", "/office?scope=" + key);
+          }}>{title}</button>
+        )}
+      </fieldset>
+      {scope === "new" ? <TemplateList/> : <RequestHistory key={scope} service={service} scope={scope}/>}
     </section>
   );
 }
-export function OfficePage({ service, requestId }: Props) {
-  if (requestId) return <Detail key={requestId} service={service} requestId={requestId} />;
-  if (new URLSearchParams(window.location.search).get("new") === "leave")
-    return <Form service={service} />;
+
+function RequestHistory({ service, scope }: Readonly<{ service: OfficeService; scope: string }>) {
+  const [offset, setOffset] = useState(0);
+  const { value, error, reload } = useOfficeQuery(
+    useCallback(() => service.requests(scope, offset), [service, scope, offset]),
+  );
+  if (!value) return <Feedback error={error} reload={reload} />;
+  return (
+    <>
+      {!value.items.length && <p>暂无申请</p>}
+      {value.items.map((r) => (
+        <div key={r.id} className="hx-row">
+          <a href={"/office?requestId=" + r.id}>
+            {r.applicant_name} · {isBusiness(r.kind)?titleOf(r.kind):categories[r.leave_type??""]+"　"+r.start_date+" 至 "+r.end_date}
+          </a>
+          <small>{r.number}</small>
+          <span className="hx-tag" data-status={r.status}>{states[r.status]}</span>
+        </div>
+      ))}
+      <Pager offset={offset} total={value.total} change={setOffset} />
+    </>
+  );
+}
+export function OfficePage({ service, requestId, draftKey }: Props) {
+  if (requestId) return <RequestDetail key={requestId} service={service} requestId={requestId} />;
+  const query=new URLSearchParams(window.location.search);
+  const kind=query.get("new")??"";
+  if(isBusiness(kind))return <BusinessForm kind={kind} service={service}/>;
+  if (kind === "leave")
+    return <Form service={service} initialReason={draftKey&&query.get("draft")==="ai"?sessionStorage.getItem(draftKey)?.slice(0,500):undefined} />;
   return <History service={service} />;
 }

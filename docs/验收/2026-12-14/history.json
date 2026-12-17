@@ -1,0 +1,229 @@
+{
+  "first_run": {
+    "source_count": 7,
+    "counts": {
+      "archive": 2,
+      "retained": 1,
+      "exceptions": 4
+    },
+    "new_rows": 7,
+    "approval_time_null_count": 1,
+    "notification_count": 0,
+    "budget_cents": 12000,
+    "report": {
+      "source_count": 7,
+      "archive": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R1",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "approved",
+          "approval_time": null,
+          "amount_cents": 700,
+          "attachment_digest": "sha256:synthetic-1"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R5",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "rejected",
+          "approval_time": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "retain_in_source": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R2",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "in_progress"
+        }
+      ],
+      "exceptions": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R3",
+          "source_membership_id": 90,
+          "type": "leave",
+          "status": "approved",
+          "reason": "identity_unmapped"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R4",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "approved",
+          "attachment_missing": true,
+          "reason": "attachment_missing"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R1",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "approved",
+          "reason": "duplicate_or_missing_source_key"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R6",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "approved",
+          "attachment_digest_changed": true,
+          "reason": "attachment_digest_changed"
+        }
+      ],
+      "summary": [
+        {
+          "organization_id": 1,
+          "type": "expense",
+          "archive": 2,
+          "retain_in_source": 0,
+          "exceptions": 1,
+          "amount_cents": 700,
+          "attachments": 1,
+          "attachment_digests": [
+            "sha256:synthetic-1"
+          ]
+        },
+        {
+          "organization_id": 1,
+          "type": "leave",
+          "archive": 0,
+          "retain_in_source": 1,
+          "exceptions": 3,
+          "amount_cents": 0,
+          "attachments": 0,
+          "attachment_digests": []
+        }
+      ]
+    }
+  },
+  "second_run": {
+    "source_count": 7,
+    "counts": {
+      "archive": 2,
+      "retained": 1,
+      "exceptions": 4
+    },
+    "new_rows": 0,
+    "approval_time_null_count": 1,
+    "notification_count": 0,
+    "budget_cents": 12000,
+    "report": {
+      "source_count": 7,
+      "archive": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R1",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "approved",
+          "approval_time": null,
+          "amount_cents": 700,
+          "attachment_digest": "sha256:synthetic-1"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R5",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "rejected",
+          "approval_time": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "retain_in_source": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R2",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "in_progress"
+        }
+      ],
+      "exceptions": [
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R3",
+          "source_membership_id": 90,
+          "type": "leave",
+          "status": "approved",
+          "reason": "identity_unmapped"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R4",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "approved",
+          "attachment_missing": true,
+          "reason": "attachment_missing"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R1",
+          "source_membership_id": 4,
+          "type": "expense",
+          "status": "approved",
+          "reason": "duplicate_or_missing_source_key"
+        },
+        {
+          "source_system": "old",
+          "organization_id": 1,
+          "source_number": "R6",
+          "source_membership_id": 4,
+          "type": "leave",
+          "status": "approved",
+          "attachment_digest_changed": true,
+          "reason": "attachment_digest_changed"
+        }
+      ],
+      "summary": [
+        {
+          "organization_id": 1,
+          "type": "expense",
+          "archive": 2,
+          "retain_in_source": 0,
+          "exceptions": 1,
+          "amount_cents": 700,
+          "attachments": 1,
+          "attachment_digests": [
+            "sha256:synthetic-1"
+          ]
+        },
+        {
+          "organization_id": 1,
+          "type": "leave",
+          "archive": 0,
+          "retain_in_source": 1,
+          "exceptions": 3,
+          "amount_cents": 0,
+          "attachments": 0,
+          "attachment_digests": []
+        }
+      ]
+    },
+    "notifications_delta": 0,
+    "budget_delta_cents": 0
+  },
+  "backup_path": "..\\.build\\next\\notify\\office-history-verified\\rehearsal-backup.sqlite",
+  "restored_path": "..\\.build\\next\\notify\\office-history-verified\\rehearsal-restored.sqlite",
+  "restore_verified": true
+}

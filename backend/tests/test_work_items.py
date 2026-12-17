@@ -74,6 +74,18 @@ async def create_work_item(
     return response.json()
 
 
+async def test_work_item_alias_round_trip(client, admin_headers):
+    for key in ("sourceRef", "source_ref"):
+        response = await client.post(
+            "/api/work-items",
+            headers=admin_headers,
+            json={"title": "Alias", "origin": "agent", key: "agent:roundtrip/" + key},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["sourceRef"] == "agent:roundtrip/" + key
+        assert "source_ref" not in response.json()
+
+
 async def test_work_item_status_transitions_write_append_only_events(
     client, admin_headers: dict[str, str]
 ) -> None:

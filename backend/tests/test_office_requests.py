@@ -22,6 +22,23 @@ async def test_leave_dates_and_scope(team):
     await api(0, path + "/submit", {"version": 2}, expect=409)
 
 
+async def test_mixed_drafts_and_submissions_keep_their_own_details(team):
+    leave = await team.api(0, "/requests", FORM, expect=201)
+    general = await team.api(
+        0,
+        "/requests",
+        dict(kind="general", reason="会务支持", fields={"category": "会议"}),
+        expect=201,
+    )
+    await team.api(0, f"/requests/{general['id']}/submit", {"version": 1})
+    items = (await team.api(0, "/requests"))["items"]
+    by_id = {item["id"]: item for item in items}
+    assert by_id[leave["id"]]["reason"] == FORM["reason"]
+    assert by_id[leave["id"]]["steps"] == []
+    assert by_id[general["id"]]["reason"] == "会务支持"
+    assert by_id[general["id"]]["current_step_id"] is not None
+
+
 @pytest.mark.parametrize("bad", ["missing", "self", "cycle", "foreign", "second"])
 async def test_approval_chain_invalid(team, monkeypatch, bad):
     monkeypatch.setitem(get_settings().__dict__, "office_approval_levels", {team.org: 2})

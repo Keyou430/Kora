@@ -68,6 +68,7 @@ import {
   createWorkItemsService,
   type WorkItemsService,
 } from "../api/services/workItemsService";
+import { createSystemsAccessService, type SystemsAccessService } from "../api/services/systemsAccessService";
 import { renderSafeAssistantMarkdown } from "../security/safeMarkdown";
 import { createUiStore, type UiStore } from "./uiStore";
 
@@ -96,6 +97,7 @@ export type AppRuntime = {
     users: UsersService;
     workItems: WorkItemsService;
     office: OfficeService;
+    systemsAccess: SystemsAccessService;
   };
   security: {
     renderAssistantMessage: (content: string) => string;
@@ -153,6 +155,7 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
       skills: createSkillsService(auth.client),
       users: createUsersService(auth.client),
       office: createOfficeService(auth.client),
+      systemsAccess: createSystemsAccessService(auth.client),
       workItems: createWorkItemsService(auth.client),
     },
     security: {

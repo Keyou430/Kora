@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -168,6 +168,7 @@ class PipelineDecisionResponse(BaseModel):
     reminder_sent_at: datetime | None
     escalation_sent_at: datetime | None
     created_at: datetime
+    workflow: dict[str, Any] | None = None
 
 
 class PipelineDecisionListResponse(BaseModel):
@@ -196,4 +197,18 @@ class ApproveDecisionRequest(BaseModel):
     def normalize_comment(self) -> "ApproveDecisionRequest":
         if self.comment is not None:
             self.comment = self.comment.strip() or None
+        return self
+
+
+class ReportWorkflowAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_task_id: int = Field(gt=0)
+    action: Literal["approve", "reject"]
+    comment: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def normalize_comment(self) -> "ReportWorkflowAction":
+        self.comment = self.comment.strip()
+        if self.action == "reject" and not self.comment:
+            raise ValueError("请填写修改意见")
         return self

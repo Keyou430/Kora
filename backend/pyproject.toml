@@ -1,6 +1,7 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+filterwarnings = ["error::pydantic.warnings.UnsupportedFieldAttributeWarning"]
 
 [tool.ruff]
 line-length = 100

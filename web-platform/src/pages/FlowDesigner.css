@@ -1,0 +1,106 @@
+.flow-designer {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+.flow-designer__header,
+.flow-designer__node > header,
+.flow-designer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.flow-designer__header h2,
+.flow-designer__node h3 {
+  margin-block: 0;
+}
+.flow-designer__scope,
+.flow-designer__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.flow-designer label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.flow-designer input,
+.flow-designer select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.flow-designer__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr);
+  gap: 1rem;
+}
+.flow-designer__nodes {
+  display: grid;
+  gap: 0.75rem;
+}
+.flow-designer__node,
+.flow-designer__preview,
+.flow-designer__history article {
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.flow-designer__node header div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.flow-designer fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+}
+.flow-designer fieldset label {
+  display: flex;
+  align-items: center;
+}
+.flow-designer fieldset input {
+  width: auto;
+}
+.flow-designer__actions {
+  justify-content: flex-start;
+  margin-block: 0.8rem;
+}
+.flow-designer__history {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+}
+.flow-designer__history article {
+  display: grid;
+  gap: 0.35rem;
+}
+.flow-designer__history p,
+.flow-designer__notice,
+.flow-designer__alert {
+  overflow-wrap: anywhere;
+}
+.flow-designer__notice {
+  color: var(--success, #17663b);
+}
+.flow-designer__alert {
+  color: var(--danger, #a32020);
+}
+.flow-designer__preview p {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .flow-designer__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

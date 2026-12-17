@@ -1,0 +1,64 @@
+{
+  "pytest_before_review_text": "665 passed, 1 skipped, 70 warnings in 362.03s (0:06:02)",
+  "pytest_report_after_review_text": "26 passed in 19.26s",
+  "npm_test": "ℹ pass 45",
+  "vitest": "Tests  216 passed (216)",
+  "npm_build": "✓ built in 255ms",
+  "npm_lint_exit_code": 0,
+  "browser": [
+    {
+      "width": 390,
+      "counts": {
+        "approved": 8,
+        "rejected": 1,
+        "draft": 1
+      },
+      "kinds": [
+        "asset",
+        "attendance",
+        "certificate",
+        "expense",
+        "general",
+        "leave",
+        "repair",
+        "seal"
+      ],
+      "total": 10,
+      "budget": [
+        500000,
+        0,
+        36157
+      ],
+      "schema": "20261214_0032",
+      "result": "PASS flow",
+      "max_logged_overflow_px": 0
+    },
+    {
+      "width": 1440,
+      "counts": {
+        "approved": 8,
+        "rejected": 1,
+        "draft": 1
+      },
+      "kinds": [
+        "asset",
+        "attendance",
+        "certificate",
+        "expense",
+        "general",
+        "leave",
+        "repair",
+        "seal"
+      ],
+      "total": 10,
+      "budget": [
+        500000,
+        0,
+        36157
+      ],
+      "schema": "20261214_0032",
+      "result": "PASS flow",
+      "max_logged_overflow_px": 0
+    }
+  ]
+}

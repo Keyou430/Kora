@@ -24,6 +24,12 @@ export function Dialog({
       ref={ref}
       aria-label={title}
       onCancel={close}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault()
+          close()
+        }
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}
@@ -175,7 +181,7 @@ export function Apply({
         <button type="button" className="secondary" onClick={() => send(true)}>
           保存草稿
         </button>
-        <button className="primary">提交申请</button>
+        <button type="submit" className="primary">提交申请</button>
       </footer>
     </form>
   )
@@ -331,7 +337,7 @@ export function AddEvent({
         <input name="place" maxLength={50} placeholder="可选填" />
       </label>
       <footer>
-        <button className="primary">保存日程</button>
+        <button type="submit" className="primary">保存日程</button>
       </footer>
     </form>
   )

@@ -21,7 +21,7 @@ export function Reassignments({ service }: { service: OfficeService }) {
           {value.items.map((r) => (
             <form
               className="hx-form"
-              key={r.id}
+              key={r.node_task_id ? "flow"+r.node_task_id : r.id}
               onSubmit={(e) => {
                 e.preventDefault();
                 const fields = new FormData(e.currentTarget);
@@ -42,7 +42,7 @@ export function Reassignments({ service }: { service: OfficeService }) {
                 新负责人
                 <select name="person" required defaultValue="">
                   <option value="">请选择成员</option>
-                  {value.candidates.map((c) => (
+                  {r.candidates.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} (#{c.id})
                     </option>
@@ -53,7 +53,8 @@ export function Reassignments({ service }: { service: OfficeService }) {
                 改派原因
                 <input name="reason" required maxLength={300} />
               </label>
-              <button disabled={cmd.pending}>确认改派</button>
+              {!r.candidates.length && <p>暂无合格负责人，请联系组织管理员补充审批人员。</p>}
+              <button type="submit" disabled={cmd.pending || !r.candidates.length}>确认改派</button>
             </form>
           ))}
           <Pager offset={offset} total={value.total} change={page} />

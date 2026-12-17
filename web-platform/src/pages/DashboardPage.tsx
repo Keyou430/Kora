@@ -59,7 +59,7 @@ function mapDashboard(
         return readString(item.title, readString(item.name, `日程 ${index + 1}`));
       }),
     layout,
-    metrics: readArray(data.metrics).map(mapMetric),
+    metrics: readArray(data.metrics).map((value, index) => mapMetric(value, index)),
     notificationsCount: readArray(data.notifications).length,
     pipelinesCount: readArray(data.pipelines).length,
     quickActionsCount: readArray(data.quickActions).length,

@@ -44,6 +44,7 @@ class ChatSessionListResponse(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    office_assist: Literal["policy", "reason"] | None = None
     content: str = Field(
         min_length=1,
         max_length=20000,

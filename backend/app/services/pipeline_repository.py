@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.office_flow import FlowRun, FlowTask
 from app.models import DashboardDecision, PipelineOutput, PipelineRun, PipelineTask
 
 
@@ -68,7 +69,9 @@ class PipelineRepository:
             raise HTTPException(status_code=404, detail="Pipeline run not found")
         return run
 
-    async def manual_run(self, task: PipelineTask, idempotency_key: str) -> tuple[PipelineRun, bool]:
+    async def manual_run(
+        self, task: PipelineTask, idempotency_key: str
+    ) -> tuple[PipelineRun, bool]:
         existing = await self.db.scalar(
             select(PipelineRun).where(
                 PipelineRun.task_id == task.id,
@@ -137,7 +140,12 @@ class PipelineRepository:
         return decision
 
     async def decisions(
-        self, *, status: str | None = None, limit: int = 50
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 50,
+        member_id: int | None = None,
+        decision_id: int | None = None,
     ) -> list[DashboardDecision]:
         statement = (
             select(DashboardDecision)
@@ -146,14 +154,35 @@ class PipelineRepository:
                 PipelineTask.organization_id == self.organization_id,
             )
         )
+        # 过滤必须在分页之前完成，模板单仅发起人、当前及实际办理人可见。
+        statement = statement.where(DashboardDecision.organization_id == self.organization_id)
+        if member_id is not None:
+            visible_tasks = select(FlowTask.run_id).where(
+                FlowTask.organization_id == self.organization_id,
+                FlowTask.member_id == member_id,
+                FlowTask.state.in_(("pending", "claimed", "approved", "rejected", "returned")),
+            )
+            statement = statement.outerjoin(
+                FlowRun,
+                (FlowRun.organization_id == self.organization_id)
+                & (FlowRun.kind == "report")
+                & (FlowRun.resource_id == DashboardDecision.id)
+                & (FlowRun.resource_version == DashboardDecision.output_id),
+            ).where(
+                FlowRun.id.is_(None)
+                | (FlowRun.applicant_id == member_id)
+                | FlowRun.id.in_(visible_tasks)
+            )
+        if decision_id is not None:
+            statement = statement.where(DashboardDecision.id == decision_id)
         if status is not None:
             statement = statement.where(DashboardDecision.status == status)
         return list(
             (
                 await self.db.scalars(
-                    statement
-                    .order_by(DashboardDecision.created_at.desc(), DashboardDecision.id.desc())
-                    .limit(limit)
+                    statement.order_by(
+                        DashboardDecision.created_at.desc(), DashboardDecision.id.desc()
+                    ).limit(limit)
                 )
             ).all()
         )

@@ -249,3 +249,106 @@ async def test_resource_links_are_placement_only(
     assert set(items[0].keys()) == {"id", "resource_type", "ref_id", "ord"}, (
         "resource link 只应包含 placement 元数据，不得夹带底层资源正文或授权"
     )
+
+
+async def test_project_progress_counts_only_org_scoped_linked_work_items(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+) -> None:
+    created = await client.post(
+        "/api/projects",
+        headers=admin_headers,
+        json={"name": "progress probe", "visibility": "private"},
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    task = await client.post(
+        "/api/work-items",
+        headers=admin_headers,
+        json={"title": "linked work", "task_scope": "week"},
+    )
+    assert task.status_code == 201, task.text
+    linked = await client.post(
+        f"/api/projects/{project_id}/resources",
+        headers=admin_headers,
+        json={"resource_type": "work_item", "ref_id": str(task.json()["id"]), "ord": 0},
+    )
+    assert linked.status_code == 201, linked.text
+
+    progress = await client.get(f"/api/projects/{project_id}/progress", headers=admin_headers)
+    assert progress.status_code == 200, progress.text
+    assert progress.json() == {
+        "project_id": project_id,
+        "total_tasks": 1,
+        "completed_tasks": 0,
+    }
+
+    completed = await client.patch(
+        f"/api/work-items/{task.json()['id']}/status",
+        headers=admin_headers,
+        json={"status": "completed"},
+    )
+    assert completed.status_code == 200, completed.text
+    refreshed = await client.get(f"/api/projects/{project_id}/progress", headers=admin_headers)
+    assert refreshed.json()["completed_tasks"] == 1
+    for invalid in ("999999999999999999999999", "0", "99999999"):
+        denied = await client.post(
+            f"/api/projects/{project_id}/resources", headers=admin_headers,
+            json={"resource_type": "work_item", "ref_id": invalid, "ord": 0},
+        )
+        assert denied.status_code == 404
+    for assignee, expected in ((99999999, 404), (None, 201)):
+        assigned = await client.post(
+            f"/api/projects/{project_id}/tasks", headers=admin_headers,
+            json={"title": "团队分派", "assignee_membership_id": assignee, "task_scope": "week"},
+        )
+        assert assigned.status_code == expected, assigned.text
+    assert (await client.get(f"/api/projects/{project_id}/progress",
+                             headers=admin_headers)).json()["total_tasks"] == 2
+
+
+async def test_project_list_can_include_visible_project_progress(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+) -> None:
+    created = await client.post(
+        "/api/projects",
+        headers=admin_headers,
+        json={"name": "bulk progress probe", "visibility": "private"},
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    legacy = await client.get("/api/projects", headers=admin_headers)
+    assert legacy.status_code == 200, legacy.text
+    assert "progress" not in next(
+        item for item in legacy.json()["items"] if item["id"] == project_id
+    )
+
+    included = await client.get("/api/projects?include_progress=true", headers=admin_headers)
+    assert included.status_code == 200, included.text
+    project = next(item for item in included.json()["items"] if item["id"] == project_id)
+    assert project["progress"] == {"total_tasks": 0, "completed_tasks": 0}
+
+    task = await client.post(
+        "/api/work-items",
+        headers=admin_headers,
+        json={"title": "bulk linked work", "task_scope": "week"},
+    )
+    assert task.status_code == 201, task.text
+    linked = await client.post(
+        f"/api/projects/{project_id}/resources",
+        headers=admin_headers,
+        json={"resource_type": "work_item", "ref_id": str(task.json()["id"]), "ord": 0},
+    )
+    assert linked.status_code == 201, linked.text
+    task_done = await client.patch(
+        f"/api/work-items/{task.json()['id']}/status",
+        headers=admin_headers,
+        json={"status": "completed"},
+    )
+    assert task_done.status_code == 200, task_done.text
+
+    refreshed = await client.get("/api/projects?include_progress=true", headers=admin_headers)
+    project = next(item for item in refreshed.json()["items"] if item["id"] == project_id)
+    assert project["progress"] == {"total_tasks": 1, "completed_tasks": 1}

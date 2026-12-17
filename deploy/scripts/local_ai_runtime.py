@@ -97,6 +97,8 @@ def _hermes_environment(
     secrets: Mapping[str, str],
 ) -> dict[str, str]:
     environment = _base_environment()
+    if (home / "MCP" / "src").is_dir():
+        environment["PYTHONPATH"] = str(home / "MCP" / "src")
     environment.update(
         {
             "API_SERVER_ENABLED": "true",
@@ -530,6 +532,7 @@ def verify_lark_cli_integration(
     lark_cli = resolve_lark_cli_path()
     environment = _dependency_environment()
     environment["HERMES_HOME"] = str(hermes_home)
+    environment["PYTHONPATH"] = str(hermes_home / "MCP" / "src")
     checks = (
         (
             (lark_cli, "auth", "status", "--json", "--verify"),

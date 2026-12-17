@@ -46,6 +46,13 @@ export function App({ pathname = "/", runtime }: AppProps) {
       return <LegacyWorkspaceHost routeId={activeRoute.id} />;
     }
 
+    if (appRuntime.services.office && activeRoute.id === "pipeline" && typeof window !== "undefined") {
+      const reviewId = new URLSearchParams(window.location.search).get("review");
+      if (reviewId !== null) {
+        return <OfficeShell runtime={appRuntime} route="inbox" reviewId={reviewId} />;
+      }
+    }
+
     if (appRuntime.services.office && officeRoutes.has(activeRoute.id)) {
       return <OfficeShell runtime={appRuntime} route={activeRoute.id} />;
     }

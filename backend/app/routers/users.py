@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, require_permission
+from app.auth.data_scope import member_filter
 from app.auth.security import hash_password
 from app.config import get_settings
 from app.database import get_db
@@ -35,7 +36,7 @@ def user_response(user: User, membership: OrganizationMembership, role: Role) ->
             "membership_id": membership.id,
             "membership_expires_at": membership.expires_at,
             "organization_id": membership.organization_id,
-            "is_active": user.is_active,
+            "is_active": user.is_active and membership.is_active,
             "created_at": user.created_at,
         }
     )
@@ -47,6 +48,7 @@ async def get_user_membership_or_404(
     organization_id: int,
     *,
     for_update: bool = False,
+    context: OrganizationContext | None = None,
 ) -> tuple[User, OrganizationMembership, Role]:
     statement = (
         select(User, OrganizationMembership, Role)
@@ -58,6 +60,8 @@ async def get_user_membership_or_404(
             OrganizationMembership.is_active.is_(True),
         )
     )
+    if context is not None:
+        statement = statement.where(member_filter(context, OrganizationMembership.organization_id, OrganizationMembership.id))
     if for_update:
         statement = statement.with_for_update(of=(User, OrganizationMembership, Role))
     row = (await db.execute(statement)).one_or_none()
@@ -113,7 +117,7 @@ async def list_users(
     sort_order: Literal["asc", "desc"] = "desc",
 ) -> UserListResponse:
     predicates = [
-        OrganizationMembership.organization_id == context.organization_id,
+        member_filter(context, OrganizationMembership.organization_id, OrganizationMembership.id),
         OrganizationMembership.is_active.is_(True),
     ]
     query = (
@@ -148,7 +152,9 @@ async def list_users(
     )
 
 
-@router.post("", response_model=UserResponse, status_code=201, summary="Create a platform user")
+@router.post("", response_model=UserResponse, status_code=201, summary="Create a platform user",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def create_user(
     payload: UserCreate, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:
@@ -160,6 +166,8 @@ async def create_user(
     role = await db.scalar(select(Role).where(Role.name == payload.role))
     if role is None:
         raise HTTPException(status_code=400, detail="Unknown role")
+    if admin.role.name != "admin" and role.name not in {"manager", "user", "guest"}:
+        raise HTTPException(status_code=403, detail="Organization admins cannot create privileged roles")
     normalized_email = str(payload.email).strip().casefold()
     user = User(
         username=payload.username,
@@ -200,19 +208,35 @@ async def create_user(
 @router.get("/{user_id}", response_model=UserResponse, summary="Get a user")
 async def get_user(user_id: int, db: DbSession, context: UsersReadContext) -> UserResponse:
     user, membership, role = await get_user_membership_or_404(
-        db, user_id, context.organization_id
+        db, user_id, context.organization_id, context=context
     )
     return user_response(user, membership, role)
 
 
-@router.put("/{user_id}", response_model=UserResponse, summary="Update a user")
+def editable_changes(admin, user, membership, role, payload):
+    changes = payload.model_dump(exclude_unset=True)
+    if admin.role.name == "admin":
+        return changes
+    # 组织管理员只能改变本公司成员状态，不能写入跨组织共享的账号资料。
+    if role.name == "admin" or user.username == get_settings().admin_username:
+        raise HTTPException(403, "Platform administrators are protected")
+    if set(changes) - {"is_active"}:
+        raise HTTPException(403, "Organization admins cannot edit global user fields")
+    if changes.get("is_active") is not None:
+        membership.is_active = changes["is_active"]
+    return {}
+
+
+@router.put("/{user_id}", summary="Update a user",
+    responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def update_user(
     payload: UserUpdate, user_id: int, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:
     user, membership, role = await get_user_membership_or_404(
         db, user_id, admin.organization_id, for_update=True
     )
-    changes = payload.model_dump(exclude_unset=True)
+    changes = editable_changes(admin, user, membership, role, payload)
     if changes.get("is_active") is False:
         if user_id == admin.user_id:
             raise HTTPException(
@@ -236,15 +260,22 @@ async def update_user(
     return user_response(user, membership, role)
 
 
-@router.delete("/{user_id}", status_code=204, summary="Soft-delete a user")
+@router.delete("/{user_id}", status_code=204, summary="Soft-delete a user",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def delete_user(user_id: int, db: DbSession, admin: OrgAdminContext) -> None:
     if user_id == admin.user_id:
         raise HTTPException(status_code=400, detail="Administrators cannot deactivate themselves")
     user, membership, role = await get_user_membership_or_404(
         db, user_id, admin.organization_id, for_update=True
     )
+    if admin.role.name != "admin" and (role.name == "admin" or user.username == get_settings().admin_username):
+        raise HTTPException(status_code=403, detail="Platform administrators are protected")
     await guard_last_admin(db, membership, role)
-    user.is_active = False
+    if admin.role.name == "admin":
+        user.is_active = False
+    else:
+        membership.is_active = False
     await record_audit(
         db,
         admin.membership,
@@ -255,7 +286,9 @@ async def delete_user(user_id: int, db: DbSession, admin: OrgAdminContext) -> No
     await db.commit()
 
 
-@router.put("/{user_id}/roles", response_model=UserResponse, summary="Assign a role")
+@router.put("/{user_id}/roles", summary="Assign a role",
+    responses={400: {"description": "请求无效"}, 403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}},
+)
 async def assign_role(
     payload: RoleAssignment, user_id: int, db: DbSession, admin: OrgAdminContext
 ) -> UserResponse:
@@ -265,6 +298,12 @@ async def assign_role(
     role = await db.scalar(select(Role).where(Role.name == payload.role))
     if role is None:
         raise HTTPException(status_code=400, detail="Unknown role")
+    if admin.role.name != "admin" and (
+        role.name not in {"manager", "user", "guest"}
+        or current_role.name == "admin"
+        or user.username == get_settings().admin_username
+    ):
+        raise HTTPException(status_code=403, detail="Organization admins cannot assign platform admins")
     if current_role.name == "admin" and role.name != "admin":
         await guard_last_admin(db, membership, current_role)
     membership.role_id = role.id

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import CurrentUser, OrganizationContext, require_permission
 from app.config import get_settings
 from app.database import get_db
+from app.models.office_flow import FlowRun, FlowTask
 from app.models import (
     DecisionAction,
     DeliveryTarget,
@@ -40,6 +41,7 @@ from app.schemas.pipeline import (
     ApproveDecisionRequest,
     RejectDecisionRequest,
     RequestChangesRequest,
+    ReportWorkflowAction,
 )
 from app.services.object_storage import LocalPrivateObjectStorage
 from app.services.audit import record_audit
@@ -51,31 +53,27 @@ from app.services.pipeline_approval import (
     validate_task_approval_policy,
 )
 from app.services.pipeline_scheduler import CronExpressionError, next_cron_run
+from app.services import office_flow as office_flows
+from app.services import flow_actions as report_flow_actions
 
 
 router = APIRouter(tags=["Pipeline"])
 DbSession = Annotated[AsyncSession, Depends(get_db)]
-PipelineReadContext = Annotated[
-    OrganizationContext, Depends(require_permission("pipeline:read"))
-]
-PipelineWriteContext = Annotated[
-    OrganizationContext, Depends(require_permission("pipeline:write"))
-]
-PipelineRunContext = Annotated[
-    OrganizationContext, Depends(require_permission("pipeline:run"))
-]
-DecisionReadContext = Annotated[
-    OrganizationContext, Depends(require_permission("decisions:read"))
-]
+PipelineReadContext = Annotated[OrganizationContext, Depends(require_permission("pipeline:read"))]
+PipelineWriteContext = Annotated[OrganizationContext, Depends(require_permission("pipeline:write"))]
+PipelineRunContext = Annotated[OrganizationContext, Depends(require_permission("pipeline:run"))]
+DecisionReadContext = Annotated[OrganizationContext, Depends(require_permission("decisions:read"))]
 DecisionWriteContext = Annotated[
     OrganizationContext, Depends(require_permission("decisions:decide"))
+]
+ReportWorkflowContext = Annotated[
+    OrganizationContext,
+    Depends(require_permission("pipeline:read", "decisions:decide")),
 ]
 
 
 def repository(db: AsyncSession, context: OrganizationContext) -> PipelineRepository:
-    return PipelineRepository(
-        db, organization_id=context.organization_id, user_id=context.user_id
-    )
+    return PipelineRepository(db, organization_id=context.organization_id, user_id=context.user_id)
 
 
 def task_response(task: PipelineTask, output: PipelineOutput | None = None) -> PipelineTaskResponse:
@@ -90,6 +88,39 @@ def run_response(run: PipelineRun, output: PipelineOutput | None = None) -> Pipe
     )
 
 
+async def _workflow_view(db: AsyncSession, decision, membership_id: int) -> dict | None:
+    run = await report_flow_actions.get_run(
+        db, decision.organization_id, "report", decision.id, decision.output_id
+    )
+    if run is None:
+        return None
+    tasks = await report_flow_actions.tasks(db, run)
+    if run.applicant_id != membership_id and not any(
+        task.member_id == membership_id for task in tasks
+    ):
+        return None
+    result = report_flow_actions.view(run, tasks, membership_id)
+    result.update(
+        kind=run.kind,
+        resource_id=run.resource_id,
+        resource_version=run.resource_version,
+    )
+    return result
+
+
+async def _decision_response(db: AsyncSession, decision, context: OrganizationContext):
+    response = PipelineDecisionResponse.model_validate(decision)
+    response.workflow = await _workflow_view(db, decision, context.membership.id)
+    return response
+
+
+async def _require_legacy_report_decision(db: AsyncSession, decision) -> None:
+    if await report_flow_actions.get_run(
+        db, decision.organization_id, "report", decision.id, decision.output_id
+    ):
+        raise HTTPException(status_code=409, detail="该报告已启用流程模板，请从当前流程节点办理")
+
+
 def draft_from_prompt(prompt: str) -> PipelineDraftResponse:
     match = re.search(r"(?:每天|每日)\s*(\d{1,2})[:：](\d{2})", prompt)
     schedule = None
@@ -98,7 +129,9 @@ def draft_from_prompt(prompt: str) -> PipelineDraftResponse:
         if hour > 23 or minute > 59:
             raise ValueError("invalid time in task description")
         schedule = f"{minute} {hour} * * *"
-    weekly_wednesday = bool(re.search(r"每周\s*三|每星期\s*三|weekly\s+wednesday", prompt.casefold()))
+    weekly_wednesday = bool(
+        re.search(r"每周\s*三|每星期\s*三|weekly\s+wednesday", prompt.casefold())
+    )
     if weekly_wednesday and schedule is None:
         schedule = "0 9 * * 3"
     web_research = any(
@@ -106,9 +139,11 @@ def draft_from_prompt(prompt: str) -> PipelineDraftResponse:
         for term in ("搜索", "趋势", "最新动态", "最近的 ai", "recent ai", "search", "web")
     )
     is_ai_weekly = weekly_wednesday and ("ai" in prompt.casefold() or "人工智能" in prompt)
-    is_feishu_todo_digest = "飞书" in prompt and any(
-        term in prompt for term in ("待办", "任务")
-    ) and any(term in prompt for term in ("摘要", "总结", "汇总"))
+    is_feishu_todo_digest = (
+        "飞书" in prompt
+        and any(term in prompt for term in ("待办", "任务"))
+        and any(term in prompt for term in ("摘要", "总结", "汇总"))
+    )
     return PipelineDraftResponse(
         title=(
             "飞书待办每日摘要"
@@ -163,6 +198,17 @@ async def create_task(
         if existing is not None:
             return task_response(existing, await repo.latest_output(existing.id))
     values = payload.model_dump(exclude={"confirmed"})
+    report_route = await office_flows.chosen(
+        db, context.organization_id, "report", context.membership.id
+    )
+    if report_route is not None and (
+        not values["approval_required"]
+        or values["approval_assignee_type"] != "creator"
+        or values["approval_assignee_id"] is not None
+        or values["approval_role_name"] is not None
+        or values["approval_escalation_role_name"] is not None
+    ):
+        raise HTTPException(status_code=422, detail="启用报告流程模板后，审批人只能由模板决定")
     await validate_task_approval_policy(
         db,
         organization_id=context.organization_id,
@@ -263,9 +309,7 @@ async def run_task(
 
 
 @router.get("/api/pipeline/runs/{run_id}", response_model=PipelineRunResponse)
-async def get_run(
-    run_id: int, db: DbSession, context: PipelineReadContext
-) -> PipelineRunResponse:
+async def get_run(run_id: int, db: DbSession, context: PipelineReadContext) -> PipelineRunResponse:
     repo = repository(db, context)
     run = await repo.run(run_id)
     output = await db.scalar(select(PipelineOutput).where(PipelineOutput.run_id == run.id))
@@ -273,9 +317,7 @@ async def get_run(
 
 
 @router.get("/api/pipeline/outputs/{output_id}", response_model=PipelineOutputResponse)
-async def get_output(
-    output_id: int, db: DbSession, context: PipelineReadContext
-) -> PipelineOutput:
+async def get_output(output_id: int, db: DbSession, context: PipelineReadContext) -> PipelineOutput:
     return await repository(db, context).output(output_id)
 
 
@@ -308,10 +350,205 @@ async def list_decisions(
     context: DecisionReadContext,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     status: Annotated[DecisionStatus | None, Query()] = None,
+    decision_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> PipelineDecisionListResponse:
-    return PipelineDecisionListResponse(
-        items=await repository(db, context).decisions(status=status, limit=limit)
+    org, mid = context.organization_id, context.membership.id
+    items = await repository(db, context).decisions(
+        status=status, limit=limit, member_id=mid, decision_id=decision_id
     )
+    runs = {
+        (r.resource_id, r.resource_version): r
+        for r in await db.scalars(
+            select(FlowRun).where(
+                FlowRun.organization_id == org,
+                FlowRun.kind == "report",
+                FlowRun.resource_id.in_([d.id for d in items]),
+            )
+        )
+    }
+    grouped = {r.id: [] for r in runs.values()}
+    if grouped:
+        denied = await report_flow_actions.disqualified(db, org, mid)
+        for t in await db.scalars(
+            select(FlowTask)
+            .where(FlowTask.organization_id == org, FlowTask.run_id.in_(grouped.keys()))
+            .order_by(FlowTask.id)
+        ):
+            if t.id not in denied:
+                grouped[t.run_id].append(t)
+    result = []
+    for d in items:
+        response = PipelineDecisionResponse.model_validate(d)
+        r = runs.get((d.id, d.output_id))
+        if r:
+            tasks = grouped[r.id]
+            if mid != r.applicant_id and not any(
+                t.member_id == mid
+                and t.state in ("pending", "claimed", "approved", "rejected", "returned")
+                for t in tasks
+            ):
+                continue
+            response.workflow = dict(
+                **report_flow_actions.view(r, tasks, mid),
+                kind=r.kind,
+                resource_id=d.id,
+                resource_version=d.output_id,
+            )
+            # 仅单条待办中的当前办理人可读取绑定版本的正文，不下放文件地址或其他版本。
+            if decision_id and response.workflow["node_task_id"]:
+                output = await db.scalar(
+                    select(PipelineOutput.markdown).where(
+                        PipelineOutput.organization_id == org,
+                        PipelineOutput.id == r.resource_version,
+                        PipelineOutput.run_id == d.run_id,
+                        PipelineOutput.task_id == d.task_id,
+                    )
+                )
+                if output is None:
+                    raise HTTPException(409, "找不到本次待复核的报告版本")
+                response.workflow["review_text"] = output
+        result.append(response)
+    return PipelineDecisionListResponse(items=result)
+
+
+@router.post(
+    "/api/dashboard/decisions/{decision_id}/workflow",
+    response_model=PipelineDecisionResponse,
+)
+async def act_on_report_workflow(
+    decision_id: int,
+    payload: ReportWorkflowAction,
+    db: DbSession,
+    context: ReportWorkflowContext,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1)],
+) -> PipelineDecisionResponse:
+    repo = repository(db, context)
+    decision = await repo.decision(decision_id)
+    run = await report_flow_actions.get_run(
+        db, context.organization_id, "report", decision.id, decision.output_id, lock=True
+    )
+    if run is None:
+        raise HTTPException(status_code=409, detail="报告未启用固定流程")
+    action_payload = payload.model_dump()
+    action_created = await record_decision_action(
+        db,
+        organization_id=context.organization_id,
+        user_id=context.user_id,
+        decision_id=decision.id,
+        action="approve" if payload.action == "approve" else "regenerate",
+        idempotency_key=idempotency_key,
+        payload=action_payload,
+    )
+    if not action_created:
+        await db.refresh(decision)
+        return await _decision_response(db, decision, context)
+    if decision.status != "pending":
+        raise HTTPException(status_code=409, detail="报告复核已结束")
+
+    result = await report_flow_actions.apply(
+        db,
+        context,
+        run,
+        payload.node_task_id,
+        payload.action,
+        payload.comment,
+    )
+    if result == "approved" and run.status == "completed":
+        output = await db.scalar(
+            select(PipelineOutput).where(
+                PipelineOutput.id == decision.output_id,
+                PipelineOutput.organization_id == context.organization_id,
+            )
+        )
+        if output is None:
+            raise HTTPException(status_code=404, detail="Pipeline output not found")
+        memory = await create_manual_memory(
+            db,
+            organization_id=context.organization_id,
+            user_id=context.user_id,
+            content=decision.summary or output.markdown,
+            memory_type="decision",
+            metadata={
+                "pipeline_decision_id": str(decision.id),
+                "pipeline_output_id": str(output.id),
+                "pipeline_run_id": str(decision.run_id),
+                "pipeline_task_id": str(decision.task_id),
+            },
+        )
+        await record_audit(
+            db,
+            context.membership,
+            action="pipeline.decision.approve",
+            resource_type="dashboard_decision",
+            resource_id=str(decision.id),
+            details={"memory_id": memory.memory_id, "output_id": output.id},
+        )
+        db.add(
+            NotificationOutbox(
+                organization_id=context.organization_id,
+                event_key=f"decision-approved:{decision.id}",
+                event_type="pipeline.decision.approved",
+                payload={"decision_id": decision.id, "status": "approved"},
+                status="pending",
+            )
+        )
+        await _enqueue_decision_feishu_deliveries(
+            db,
+            organization_id=context.organization_id,
+            user_id=decision.user_id,
+            decision_id=decision.id,
+            decision_status="approved",
+        )
+        decision.status = "approved"
+        decision.approver_user_id = context.user_id
+        decision.approval_comment = payload.comment or None
+        decision.decided_at = datetime.now(UTC)
+    elif result == "rejected":
+        task = await db.scalar(
+            select(PipelineTask).where(
+                PipelineTask.id == decision.task_id,
+                PipelineTask.organization_id == context.organization_id,
+            )
+        )
+        if task is None:
+            raise HTTPException(status_code=404, detail="Pipeline task not found")
+        regen_run = PipelineRun(
+            organization_id=context.organization_id,
+            user_id=decision.user_id,
+            task_id=decision.task_id,
+            trigger_kind="manual",
+            status="queued",
+            idempotency_key=f"decision-regen:{decision.id}:{idempotency_key[:100]}",
+            prompt_override=(f"{task.prompt}\n\nRegeneration feedback:\n{payload.comment}"),
+        )
+        db.add(regen_run)
+        await db.flush()
+        decision.status = "changes_requested"
+        decision.change_request = payload.comment
+        decision.approver_user_id = context.user_id
+        decision.decided_at = datetime.now(UTC)
+        decision.regeneration_run_id = regen_run.id
+        await record_audit(
+            db,
+            context.membership,
+            action="pipeline.decision.request_changes",
+            resource_type="dashboard_decision",
+            resource_id=str(decision.id),
+            details={"regeneration_run_id": regen_run.id, "output_id": decision.output_id},
+        )
+        await _enqueue_decision_feishu_deliveries(
+            db,
+            organization_id=context.organization_id,
+            user_id=decision.user_id,
+            decision_id=decision.id,
+            decision_status="changes_requested",
+            payload={"regeneration_run_id": regen_run.id},
+        )
+
+    decision.revision += 1
+    await db.commit()
+    await db.refresh(decision)
+    return await _decision_response(db, decision, context)
 
 
 async def _enqueue_decision_feishu_deliveries(
@@ -342,8 +579,10 @@ async def _enqueue_decision_feishu_deliveries(
         )
     ).all()
     targets = (
-        await db.scalars(select(DeliveryTarget).where(DeliveryTarget.id.in_(target_ids)))
-    ).all() if target_ids else []
+        (await db.scalars(select(DeliveryTarget).where(DeliveryTarget.id.in_(target_ids)))).all()
+        if target_ids
+        else []
+    )
     for target in targets:
         await enqueue_channel_delivery(
             db,
@@ -356,8 +595,7 @@ async def _enqueue_decision_feishu_deliveries(
                 **(payload or {}),
             },
             idempotency_key=(
-                f"decision-{decision_status.replace('_', '-')}:"
-                f"{decision_id}:feishu:{target.id}"
+                f"decision-{decision_status.replace('_', '-')}:{decision_id}:feishu:{target.id}"
             ),
         )
 
@@ -427,9 +665,9 @@ async def replay_decision_after_conflict(
         or existing.payload_hash != decision_payload_hash(payload)
     ):
         raise HTTPException(status_code=409, detail="Decision was handled concurrently")
-    return await PipelineRepository(
-        db, organization_id=organization_id, user_id=user_id
-    ).decision(decision_id)
+    return await PipelineRepository(db, organization_id=organization_id, user_id=user_id).decision(
+        decision_id
+    )
 
 
 @router.post(
@@ -447,6 +685,7 @@ async def approve_decision(
     user_id = context.user_id
     repo = repository(db, context)
     decision = await repo.decision(decision_id)
+    await _require_legacy_report_decision(db, decision)
     task = await db.scalar(
         select(PipelineTask).where(
             PipelineTask.id == decision.task_id,
@@ -469,6 +708,7 @@ async def approve_decision(
             payload=action_payload,
         )
         if not action_created:
+            await db.refresh(decision)
             return decision
         if decision.status != "pending":
             raise HTTPException(status_code=409, detail="Decision is already terminal")
@@ -520,7 +760,7 @@ async def approve_decision(
             )
             decision.status = "approved"
             decision.approver_user_id = context.user_id
-            decision.approval_comment = (payload.comment if payload is not None else None)
+            decision.approval_comment = payload.comment if payload is not None else None
             decision.decided_at = datetime.now(UTC)
             decision.revision += 1
         await db.commit()
@@ -554,6 +794,7 @@ async def request_changes(
     user_id = context.user_id
     repo = repository(db, context)
     decision = await repo.decision(decision_id)
+    await _require_legacy_report_decision(db, decision)
     task = await db.scalar(
         select(PipelineTask).where(
             PipelineTask.id == decision.task_id,
@@ -578,6 +819,7 @@ async def request_changes(
             payload=action_payload,
         )
         if not action_created:
+            await db.refresh(decision)
             return decision
         if decision.status != "pending":
             raise HTTPException(status_code=409, detail="Decision is already terminal")
@@ -591,10 +833,7 @@ async def request_changes(
                 # Derived from the action's idempotency key so the run is
                 # traceable to this decision action and stable across retries.
                 idempotency_key=f"decision-regen:{decision.id}:{key[:100]}",
-                prompt_override=(
-                    f"{task.prompt}\n\n"
-                    f"Regeneration feedback:\n{payload.reason}"
-                ),
+                prompt_override=(f"{task.prompt}\n\nRegeneration feedback:\n{payload.reason}"),
             )
             db.add(run)
             await db.flush()

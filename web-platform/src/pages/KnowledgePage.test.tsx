@@ -44,3 +44,30 @@ describe("KnowledgePage", () => {
     expect(form.get("collection_id")).toBe("11");
   });
 });
+
+it("没有当前组织时拒绝发起请求", async () => {
+  const service = knowledge();
+  render(<KnowledgePage cache={cache()} organizationId={null} service={service} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("没有知识库访问权限");
+  expect(service.listEntries).not.toHaveBeenCalled();
+});
+
+it("缓存命中时仅刷新目录，空缓存结果仍是有效数据", async () => {
+  const store = cache();
+  store.get.mockReturnValue([]);
+  const service = knowledge({ listCollections: vi.fn().mockResolvedValue({ items: [] }) });
+  render(<KnowledgePage cache={store} organizationId={7} service={service} />);
+  expect(await screen.findByText("暂无知识条目")).toBeInTheDocument();
+  expect(service.listEntries).not.toHaveBeenCalled();
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it.each([
+  [403, "没有知识库访问权限"],
+  [500, "知识库加载失败"],
+])("知识库接口返回 %i 时不展示旧数据", async (status, message) => {
+  const service = knowledge({ listEntries: vi.fn().mockRejectedValue({ status }) });
+  render(<KnowledgePage cache={cache()} organizationId={7} service={service} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.queryByText("员工手册")).toBeNull();
+});

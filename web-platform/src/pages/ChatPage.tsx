@@ -16,7 +16,7 @@ type Message = { id: string; role: "user" | "assistant"; content: string; client
 
 function mapSession(value: unknown, index: number): Session {
   const item = asObject(value);
-  const numericId = readNumber(item.id, NaN);
+  const numericId = readNumber(item.id, Number.NaN);
   const id = Number.isFinite(numericId)
     ? String(numericId)
     : readString(item.id, `session-${index + 1}`);
@@ -88,14 +88,14 @@ export function ChatPage({ cache, organizationId, pipeline, service, stream }: C
 
   const loadMessages = useCallback(async (sessionId: string) => {
     const response = await service.getMessages(sessionId);
-    setMessages(items(response).map(mapMessage));
+    setMessages(items(response).map((value, index) => mapMessage(value, index)));
   }, [service]);
   const loadSessions = useCallback(async () => {
     if (organizationId === null) { setStatus("forbidden"); setErrorMessage("没有会话访问权限"); return; }
     setStatus("loading"); setErrorMessage(null);
     try {
       const cached = cache.get<Session[]>(organizationId, cacheKey);
-      const next = cached ?? items(await service.listSessions({ surface: "agent" })).map(mapSession);
+      const next = cached ?? items(await service.listSessions({ surface: "agent" })).map((value, index) => mapSession(value, index));
       if (!cached) cache.set(organizationId, cacheKey, next);
       setSessions(next);
       const currentSelectedId = selectedIdRef.current;

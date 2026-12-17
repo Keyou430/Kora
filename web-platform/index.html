@@ -210,7 +210,7 @@
             <article class="card" id="cockpit-tasks">
               <div class="card-header"><div class="card-title">待办事务</div><button class="card-link" id="clearDoneTasks" type="button">清理已完成</button></div>
               <form class="task-composer" id="taskForm">
-                <input id="taskTitle" autocomplete="off" placeholder="添加新任务…" />
+                <input aria-label="任务标题" id="taskTitle" autocomplete="off" placeholder="添加新任务…" />
                 <div class="task-composer-row">
                   <div class="task-deadline-group">
                     <span class="task-deadline-label">截止时间</span>
@@ -321,7 +321,7 @@
         <section class="view" id="calendar">
           <div class="page-heading"><div><h1>日历</h1><p>管理会议、日程与团队时间安排</p></div><div class="heading-actions"><button class="btn" data-toast="快速会议已准备"><svg class="icon"><use href="#i-video"/></svg>快速会议</button><button class="btn primary" data-open-modal><svg class="icon"><use href="#i-plus"/></svg>添加日程</button></div></div>
           <div class="calendar-layout" id="calendar-overview">
-            <aside class="card calendar-sidebar"><h3>我的日历</h3><button class="btn primary full-btn" data-open-modal><svg class="icon"><use href="#i-plus"/></svg>添加日程</button><div class="side-mini-head"><span id="sideMonthTitle">2026 年 7 月</span><span><button id="sidePrev" aria-label="上个月"><svg class="icon" style="width:14px;height:14px"><use href="#i-chevron-left"/></svg></button><button id="sideNext" aria-label="下个月"><svg class="icon" style="width:14px;height:14px"><use href="#i-chevron-right"/></svg></button></span></div><div class="week-labels"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div class="month-grid" id="sideMonth"></div><div class="calendar-search" style="margin-top:18px"><svg class="icon"><use href="#i-search"/></svg><input placeholder="搜索联系人/会议室" /></div><div class="check-list"><label class="check-line"><input type="checkbox" checked />我的日程</label><label class="check-line"><input type="checkbox" checked style="accent-color:var(--orange)" />待办</label><label class="check-line"><input type="checkbox" checked style="accent-color:var(--green)" />团队日历</label></div></aside>
+            <aside class="card calendar-sidebar"><h3>我的日历</h3><button class="btn primary full-btn" data-open-modal><svg class="icon"><use href="#i-plus"/></svg>添加日程</button><div class="side-mini-head"><span id="sideMonthTitle">2026 年 7 月</span><span><button id="sidePrev" aria-label="上个月"><svg class="icon" style="width:14px;height:14px"><use href="#i-chevron-left"/></svg></button><button id="sideNext" aria-label="下个月"><svg class="icon" style="width:14px;height:14px"><use href="#i-chevron-right"/></svg></button></span></div><div class="week-labels"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div class="month-grid" id="sideMonth"></div><div class="calendar-search" style="margin-top:18px"><svg class="icon"><use href="#i-search"/></svg><input aria-label="搜索联系人或会议室" placeholder="搜索联系人/会议室" /></div><div class="check-list"><label class="check-line"><input type="checkbox" checked />我的日程</label><label class="check-line"><input type="checkbox" checked style="accent-color:var(--orange)" />待办</label><label class="check-line"><input type="checkbox" checked style="accent-color:var(--green)" />团队日历</label></div></aside>
             <div class="card calendar-main"><div class="calendar-toolbar"><div class="toolbar-left"><button class="btn" id="todayButton">今天</button><button class="btn icon-only" id="calendarPrev" aria-label="上个月"><svg class="icon"><use href="#i-chevron-left"/></svg></button><button class="btn icon-only" id="calendarNext" aria-label="下个月"><svg class="icon"><use href="#i-chevron-right"/></svg></button><h2 id="calendarMonthTitle">2026 年 7 月</h2></div><div class="toolbar-right"><div class="segmented" id="calendarMode"><button class="active" data-calendar-mode="month">月</button><button data-calendar-mode="week">周</button><button data-calendar-mode="day">日</button></div><button class="btn" data-toast="会议室列表已打开">会议室</button><button class="btn icon-only" aria-label="搜索会议室"><svg class="icon"><use href="#i-search"/></svg></button><button class="btn icon-only" aria-label="更多操作"><svg class="icon"><use href="#i-more"/></svg></button></div></div><div id="calendarCanvas"></div></div>
           </div>
         </section>
@@ -333,7 +333,7 @@
               <div class="ai-left-top">
                 <div class="ai-left-search">
                   <svg class="icon"><use href="#i-search"/></svg>
-                  <input id="aiLeftSearchInput" placeholder="搜索当前资料" />
+                  <input aria-label="搜索当前资料" id="aiLeftSearchInput" placeholder="搜索当前资料" />
                 </div>
               </div>
               <div class="ai-left-bottom" id="aiLeftBottom"></div>
@@ -352,7 +352,7 @@
                   <button class="chips-clear" id="clearContextChips">清空全部</button>
                 </div>
                 <div class="chat-input-card">
-                  <textarea id="chatInput" class="chat-input-field" placeholder="输入问题或指令，Enter 发送，Shift+Enter 换行" rows="1"></textarea>
+                  <textarea aria-label="对话内容" id="chatInput" class="chat-input-field" placeholder="输入问题或指令，Enter 发送，Shift+Enter 换行" rows="1"></textarea>
                   <div class="chat-input-toolbar">
                     <span class="plus-wrap">
                       <button class="plus-btn-minimal" id="chatPlusBtn" title="更多操作"><svg class="icon"><use href="#i-plus"/></svg></button>
@@ -369,7 +369,7 @@
                   <button data-plus-action="save-template"><svg class="icon"><use href="#i-star"/></svg>保存当前输入为模板</button>
                 </div>
                 </span>
-                <select id="chatModeSelect" class="mode-select" title="回答模式">
+                <select aria-label="回答模式" id="chatModeSelect" class="mode-select" title="回答模式">
                   <option value="auto" selected>智能</option>
                   <option value="rag">知识库检索</option>
                   <option value="chat">纯对话</option>
@@ -381,7 +381,7 @@
                 </button>
               </div>
             </div>
-            <input type="file" id="chatFileInput" hidden multiple />
+            <input aria-label="添加对话附件" type="file" id="chatFileInput" hidden multiple />
               </div>
             </div>
           </div>
@@ -460,7 +460,7 @@
                 <div class="card-header">
                   <div class="card-title">用户列表 <span class="admin-count" id="adminUserCount"></span></div>
                   <div style="display:flex;gap:8px;align-items:center">
-                    <input type="search" id="adminUserSearch" placeholder="搜索用户名或显示名…" style="width:200px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px" />
+                    <input aria-label="搜索用户" type="search" id="adminUserSearch" placeholder="搜索用户名或显示名…" style="width:200px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px" />
                     <button class="card-link" id="adminRefreshBtn"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
                   </div>
                 </div>
@@ -494,8 +494,8 @@
                 <div class="card-header">
                   <div class="card-title">审计日志 <span class="admin-count" id="adminAuditCount"></span></div>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                    <input type="search" id="adminAuditAction" placeholder="动作筛选…" style="width:150px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px" />
-                    <select id="adminAuditDecision" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
+                    <input aria-label="审计动作筛选" type="search" id="adminAuditAction" placeholder="动作筛选…" style="width:150px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px" />
+                    <select aria-label="审计结果筛选" id="adminAuditDecision" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
                       <option value="">全部决定</option><option value="allow">allow</option><option value="deny">deny</option>
                     </select>
                     <button class="card-link" id="adminAuditRefresh"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
@@ -525,10 +525,10 @@
                 <div class="card-header">
                   <div class="card-title">AI查询记录 <span class="admin-count" id="adminAIQueryCount"></span></div>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                    <select id="adminAIQueryDecision" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
+                    <select aria-label="AI 查询结果筛选" id="adminAIQueryDecision" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
                       <option value="">全部</option><option value="allowed">allowed</option><option value="blocked">blocked</option>
                     </select>
-                    <select id="adminAIQueryRisk" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
+                    <select aria-label="AI 查询风险等级" id="adminAIQueryRisk" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px">
                       <option value="">全部风险</option><option value="GENERAL">GENERAL</option><option value="PROMPT_INJECTION">INJECTION</option><option value="PERSONNEL_SENSITIVE">PERSONNEL</option><option value="FINANCIAL_SENSITIVE">FINANCIAL</option>
                     </select>
                     <button class="card-link" id="adminAIQueryRefresh"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
@@ -641,7 +641,7 @@
   <div class="notification-dropdown" id="notificationDropdown"></div>
   <div class="popover" id="userPopover"><h3 id="popoverName">未登录</h3><div class="popover-item" id="popoverDept">—<small>个人信息与账号设置</small></div><div class="popover-item" id="popoverPrefs">偏好设置<small>通知、主题与快捷入口</small></div><button class="btn" style="width:100%;margin-top:10px" id="logoutButton">退出登录</button></div>
   <div class="modal-backdrop" id="eventModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle"><div class="modal-header"><h2 id="eventModalTitle">添加日程</h2><button class="btn icon-only" data-close-modal aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><form id="eventForm"><div class="form-grid"><div class="field"><label for="eventName">日程主题</label><input id="eventName" required placeholder="例如：部门周例会" /></div><div class="field"><label for="eventDate">日期</label><input id="eventDate" type="date" required /></div><div class="field"><label id="eventToneLabel">日程颜色</label><div class="tone-options" id="eventTone" role="radiogroup" aria-labelledby="eventToneLabel"><label class="tone-option blue"><input type="radio" name="eventTone" value="blue" checked /><span class="tone-dot"></span><span>蓝色</span></label><label class="tone-option green"><input type="radio" name="eventTone" value="green" /><span class="tone-dot"></span><span>绿色</span></label><label class="tone-option orange"><input type="radio" name="eventTone" value="orange" /><span class="tone-dot"></span><span>橙色</span></label></div></div><div class="field"><label for="eventNote">备注</label><textarea id="eventNote" placeholder="补充会议地点、参与人或事项说明"></textarea></div></div><div class="modal-actions"><button type="button" class="btn danger" id="eventDeleteButton" hidden>删除日程</button><button type="button" class="btn" data-close-modal>取消</button><button class="btn primary" type="submit">保存日程</button></div></form></div></div>
-  <div class="modal-backdrop" id="searchModal"><div class="modal search-modal" role="dialog" aria-modal="true" aria-labelledby="searchModalTitle"><div class="modal-header"><h2 id="searchModalTitle">全局搜索</h2><button class="btn icon-only" data-close-search aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="knowledge-search"><svg class="icon"><use href="#i-search"/></svg><input id="globalSearchInput" autofocus placeholder="搜索公告、文档、日程和知识库" /></div><div class="search-results" id="searchResults"><div class="search-result"><strong>输入关键词开始搜索</strong><p>支持搜索子系统、公告、文档、报修、资产、OA 流程等</p></div></div></div></div>
+  <div class="modal-backdrop" id="searchModal"><div class="modal search-modal" role="dialog" aria-modal="true" aria-labelledby="searchModalTitle"><div class="modal-header"><h2 id="searchModalTitle">全局搜索</h2><button class="btn icon-only" data-close-search aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="knowledge-search"><svg class="icon"><use href="#i-search"/></svg><input aria-label="全局搜索" id="globalSearchInput" autofocus placeholder="搜索公告、文档、日程和知识库" /></div><div class="search-results" id="searchResults"><div class="search-result"><strong>输入关键词开始搜索</strong><p>支持搜索子系统、公告、文档、报修、资产、OA 流程等</p></div></div></div></div>
   <div class="modal-backdrop" id="profileModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle"><div class="modal-header"><h2 id="profileModalTitle">编辑个人资料</h2><button class="btn icon-only" data-close-profile aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><form id="profileForm"><div class="form-grid"><div class="field"><label for="profileName">姓名</label><input id="profileName" required placeholder="请输入姓名" /></div><div class="field"><label for="profileDept">部门</label><input id="profileDept" placeholder="请输入部门" /></div><div class="field"><label for="profileEmail">邮箱</label><input id="profileEmail" type="email" placeholder="请输入邮箱" /></div><div class="field"><label for="profilePhone">电话</label><input id="profilePhone" type="tel" placeholder="请输入电话" /></div></div><div class="modal-actions"><button type="button" class="btn" data-close-profile>取消</button><button class="btn primary" type="submit">保存</button></div></form></div></div>
   <div class="modal-backdrop" id="newsSubModal"><div class="modal sub-modal" role="dialog" aria-modal="true" aria-labelledby="newsSubModalTitle"><div class="modal-header"><h2 id="newsSubModalTitle">订阅新闻来源</h2><button class="btn icon-only" data-close-news-sub aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="sub-grid" id="newsSubGrid"></div><div class="modal-actions"><button type="button" class="btn" data-close-news-sub>取消</button><button class="btn primary" id="saveNewsSubsBtn">保存订阅</button></div></div></div>
   <div class="modal-backdrop" id="serviceSubModal"><div class="modal sub-modal" role="dialog" aria-modal="true" aria-labelledby="serviceSubModalTitle"><div class="modal-header"><h2 id="serviceSubModalTitle">订阅服务</h2><button class="btn icon-only" data-close-service-sub aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="sub-grid" id="serviceSubGrid"></div><div class="modal-actions"><button type="button" class="btn" data-close-service-sub>取消</button><button class="btn primary" id="saveServiceSubsBtn">保存订阅</button></div></div></div>

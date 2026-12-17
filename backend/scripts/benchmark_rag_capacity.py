@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import secrets
 import time
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from app.auth.security import hash_password
 from app.config import get_settings
 from app.database import SessionLocal
 from app.services.query_embedding import QueryEmbeddingClient
@@ -55,7 +57,7 @@ async def create_fixture(db) -> dict[str, int | str]:
         "RETURNING id",
         {
             "username": f"rag-capacity-{suffix}",
-            "password_hash": "synthetic-capacity-no-login",
+            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "email": f"rag-capacity-{suffix}@example.com",
             "role_id": role_id,
             "organization_id": organization_id,
@@ -69,7 +71,7 @@ async def create_fixture(db) -> dict[str, int | str]:
         "RETURNING id",
         {
             "username": f"rag-capacity-foreign-{suffix}",
-            "password_hash": "synthetic-capacity-no-login",
+            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "email": f"rag-capacity-foreign-{suffix}@example.com",
             "role_id": role_id,
             "organization_id": foreign_organization_id,

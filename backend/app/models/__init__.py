@@ -1,3 +1,5 @@
+from app.models.access import AccessGrant, AccessPolicy, SystemSetting
+from app.models.connector import ConnectorRecord, ConnectorState
 from app.models.entities import (
     AuditEvent,
     ChannelIdentity,
@@ -60,9 +62,23 @@ from app.models.entities import (
 )
 
 from app.models.office import ApprovalStep, LeaveDetail, OfficeCommand, OfficeMessage, OfficeRequest
+from app.models.office_business import BusinessDetail, OfficeAsset, OfficeBudget, OfficeAttendance, AssetAssignment
+from app.models.office_offline import OfficeControlledAttachment, OfficeClockEvent
+
+from app.models.office_notifications import OfficeNotificationTemplate, OfficeNotificationReceipt
+from app.models.office_operations import OfficeSupplier, OfficeStockLocation, OfficeStockTransfer
 
 __all__ = [
+    "OfficeNotificationTemplate", "OfficeNotificationReceipt",
+    "OfficeSupplier", "OfficeStockLocation", "OfficeStockTransfer",
     "ApprovalStep", "LeaveDetail", "OfficeCommand", "OfficeMessage", "OfficeRequest",
+    "BusinessDetail", "OfficeAsset", "OfficeBudget", "OfficeAttendance", "AssetAssignment",
+    "OfficeControlledAttachment", "OfficeClockEvent",
+    "AccessGrant",
+    "AccessPolicy",
+    "SystemSetting",
+    "ConnectorState",
+    "ConnectorRecord",
     "AuditEvent",
     "ChannelIdentity",
     "ChatSession",

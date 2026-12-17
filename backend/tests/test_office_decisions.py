@@ -52,6 +52,7 @@ async def test_parallel_decision(client):
     )
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
             await conn.execute(text("CREATE SCHEMA " + schema))
             await conn.run_sync(Base.metadata.create_all, checkfirst=False)
         t = await build_team(async_sessionmaker(engine, expire_on_commit=False), client)

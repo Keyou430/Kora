@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.data_scope import member_filter
 from app.auth.dependencies import OrganizationContext, has_permission, require_permission
 from app.database import get_db
 from app.models import OrganizationMembership, OrganizationPlacement, WorkItem, WorkItemEvent
@@ -18,6 +19,7 @@ from app.schemas.work_items import (
     WorkItemUpdate,
 )
 from app.services.audit import record_audit
+from app.services.flow_actions import get_run
 from app.services.work_item_archiver import calculate_archive_after
 
 
@@ -59,7 +61,7 @@ async def visible_work_item(
 ) -> WorkItem:
     filters = [
         WorkItem.id == work_item_id,
-        WorkItem.organization_id == context.organization_id,
+        member_filter(context, WorkItem.organization_id, WorkItem.assignee_membership_id),
     ]
     if not can_manage_all(context):
         filters.append(WorkItem.assignee_membership_id == context.membership.id)
@@ -73,10 +75,28 @@ async def visible_work_item(
 async def create_work_item(
     payload: WorkItemCreate, db: DbSession, context: WorkItemWriteContext
 ) -> WorkItem:
-    assignee_id = payload.assignee_membership_id or context.membership.id
-    if assignee_id != context.membership.id and not can_manage_all(context):
+    item, _ = await stage_work_item(payload, db, context)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+async def stage_work_item(
+    payload: WorkItemCreate,
+    db: AsyncSession,
+    context: OrganizationContext,
+    *,
+    template_actor: int | None = None,
+) -> tuple[WorkItem, OrganizationMembership]:
+    """仅写入当前事务，让项目分派和任务创建一起提交或回滚。"""
+    assignee_id = template_actor or payload.assignee_membership_id or context.membership.id
+    if (
+        template_actor is None
+        and assignee_id != context.membership.id
+        and not can_manage_all(context)
+    ):
         raise HTTPException(status_code=403, detail="Only administrators can assign other members")
-    await scoped_membership(db, context.organization_id, assignee_id)
+    assignee = await scoped_membership(db, context.organization_id, assignee_id)
     archive_after = (
         calculate_archive_after(payload.due_at, payload.archive_timezone)
         if payload.task_scope == "day"
@@ -113,9 +133,7 @@ async def create_work_item(
             "priority": item.priority,
         },
     )
-    await db.commit()
-    await db.refresh(item)
-    return item
+    return item, assignee
 
 
 @router.get("", response_model=WorkItemListResponse)
@@ -127,7 +145,7 @@ async def list_work_items(
     assignee_membership_id: int | None = None,
     unit_id: int | None = None,
 ) -> WorkItemListResponse:
-    filters = [WorkItem.organization_id == context.organization_id]
+    filters = [member_filter(context, WorkItem.organization_id, WorkItem.assignee_membership_id)]
     admin = can_manage_all(context)
     if not admin:
         # Placement is an admin filter only; it never expands a member's task scope.
@@ -206,6 +224,8 @@ async def update_work_item(
     context: WorkItemWriteContext,
 ) -> WorkItem:
     item = await visible_work_item(db, context, work_item_id)
+    if await get_run(db, context.organization_id, "project", item.id):
+        raise HTTPException(409, "项目交接任务仅可按流程办理")
     changes = payload.model_dump(exclude_unset=True)
     for name, value in changes.items():
         setattr(item, name, value)
@@ -235,6 +255,8 @@ async def update_work_item_status(
     context: WorkItemWriteContext,
 ) -> WorkItem:
     item = await visible_work_item(db, context, work_item_id)
+    if await get_run(db, context.organization_id, "project", item.id):
+        raise HTTPException(409, "项目交接任务仅可按流程办理")
     if payload.status not in STATUS_TRANSITIONS[item.status]:
         raise HTTPException(status_code=409, detail="Invalid work item status transition")
     previous = item.status
@@ -280,6 +302,8 @@ async def delete_work_item(
     context: WorkItemWriteContext,
 ) -> None:
     item = await visible_work_item(db, context, work_item_id)
+    if await get_run(db, context.organization_id, "project", item.id):
+        raise HTTPException(409, "项目交接任务仅可按流程办理")
     await record_audit(
         db,
         context.membership,

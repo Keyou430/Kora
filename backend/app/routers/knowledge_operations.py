@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.data_scope import actor_filter
 from app.auth.dependencies import OrganizationContext, require_permission
 from app.database import get_db
 from app.models import KnowledgeChunk, KnowledgeEntry, KnowledgeIngestionJob, KnowledgeRetrievalEvent
@@ -25,29 +26,28 @@ GovernContext = Annotated[
 
 @router.get("/overview", response_model=KnowledgeOperationsOverview)
 async def overview(db: DbSession, context: OpsContext) -> KnowledgeOperationsOverview:
-    organization_id = context.organization_id
     entries = await db.scalar(
         select(func.count()).select_from(KnowledgeEntry).where(
-            KnowledgeEntry.organization_id == organization_id,
+            actor_filter(context, KnowledgeEntry.organization_id, KnowledgeEntry.user_id),
             KnowledgeEntry.archived_at.is_(None),
         )
     )
     chunks = await db.scalar(
         select(func.count()).select_from(KnowledgeChunk).where(
-            KnowledgeChunk.organization_id == organization_id
+            actor_filter(context, KnowledgeChunk.organization_id, KnowledgeChunk.user_id)
         )
     )
     job_rows = (
         await db.execute(
             select(KnowledgeIngestionJob.status, func.count())
-            .where(KnowledgeIngestionJob.organization_id == organization_id)
+            .where(actor_filter(context, KnowledgeIngestionJob.organization_id, KnowledgeIngestionJob.user_id))
             .group_by(KnowledgeIngestionJob.status)
         )
     ).all()
     retrieval_rows = (
         await db.execute(
             select(KnowledgeRetrievalEvent.retrieval_mode, func.count())
-            .where(KnowledgeRetrievalEvent.organization_id == organization_id)
+            .where(actor_filter(context, KnowledgeRetrievalEvent.organization_id, KnowledgeRetrievalEvent.user_id))
             .group_by(KnowledgeRetrievalEvent.retrieval_mode)
         )
     ).all()
@@ -66,7 +66,7 @@ async def list_jobs(
     status: Annotated[str | None, Query()] = None,
 ) -> KnowledgeOperationJobList:
     statement = select(KnowledgeIngestionJob).where(
-        KnowledgeIngestionJob.organization_id == context.organization_id
+        actor_filter(context, KnowledgeIngestionJob.organization_id, KnowledgeIngestionJob.user_id)
     )
     if status is not None:
         statement = statement.where(KnowledgeIngestionJob.status == status)
@@ -86,12 +86,12 @@ async def list_jobs(
     )
 
 
-async def governed_job(db: AsyncSession, job_id: int, organization_id: int) -> KnowledgeIngestionJob:
+async def governed_job(db: AsyncSession, job_id: int, context: OrganizationContext) -> KnowledgeIngestionJob:
     job = await db.scalar(
         select(KnowledgeIngestionJob)
         .where(
             KnowledgeIngestionJob.id == job_id,
-            KnowledgeIngestionJob.organization_id == organization_id,
+            actor_filter(context, KnowledgeIngestionJob.organization_id, KnowledgeIngestionJob.user_id),
         )
         .with_for_update()
     )
@@ -102,7 +102,7 @@ async def governed_job(db: AsyncSession, job_id: int, organization_id: int) -> K
 
 @router.post("/jobs/{job_id}/retry", response_model=KnowledgeOperationJob)
 async def retry_job(job_id: int, db: DbSession, context: GovernContext) -> KnowledgeOperationJob:
-    job = await governed_job(db, job_id, context.organization_id)
+    job = await governed_job(db, job_id, context)
     if job.status != "failed":
         raise HTTPException(status_code=409, detail="Only failed jobs can be retried")
     job.status = "queued"
@@ -119,7 +119,7 @@ async def retry_job(job_id: int, db: DbSession, context: GovernContext) -> Knowl
 
 @router.post("/jobs/{job_id}/cancel", response_model=KnowledgeOperationJob)
 async def cancel_job(job_id: int, db: DbSession, context: GovernContext) -> KnowledgeOperationJob:
-    job = await governed_job(db, job_id, context.organization_id)
+    job = await governed_job(db, job_id, context)
     if job.status == "queued":
         job.status = "cancelled"
     elif job.status == "processing":

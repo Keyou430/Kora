@@ -4,12 +4,13 @@ from datetime import date, datetime
 from sqlalchemy import (
     JSON,
     DateTime,
+    ForeignKey,
     ForeignKeyConstraint,
     UniqueConstraint,
     Index,
     String,
-    CheckConstraint,
     text,
+    CheckConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
@@ -96,13 +97,18 @@ class OfficeMessage(OfficeRow, Base):
     __table_args__ = (
         link("request_id", "office_requests"),
         link("recipient_id"),
+        link("flow_run_id", "flow_runs"),
+        CheckConstraint("(request_id IS NULL) <> (flow_run_id IS NULL)", name="ck_message_target"),
         UniqueConstraint("organization_id", "recipient_id", "event_key"),
+        Index("ix_office_member_read", "organization_id", "recipient_id", "read_at"),
     )
     recipient_id: Mapped[int]
     event_key: Mapped[str] = mapped_column(String(100))
-    request_id: Mapped[int]
+    request_id: Mapped[int | None]
+    flow_run_id: Mapped[int | None]
     summary: Mapped[str]
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OfficeCommand(OfficeRow, Base):
@@ -116,3 +122,14 @@ class OfficeCommand(OfficeRow, Base):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     payload_hash: Mapped[str] = mapped_column(String(64))
     result: Mapped[dict | None] = mapped_column(JSON)
+
+
+class OfficeSetting(Base, TimestampMixin):
+    """组织级办公配置；审批层数在新申请创建时读取。"""
+
+    __tablename__ = "office_settings"
+    __table_args__ = (CheckConstraint("approval_levels IN (1, 2)"),)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    approval_levels: Mapped[int] = mapped_column(default=1)

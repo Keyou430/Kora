@@ -44,9 +44,18 @@ class OrganizationPersonResponse(BaseModel):
     membership_id: int
     user_id: int
     username: str
+    display_name: str | None = None
     email: str
     role: str
     member_type: str
+    is_active: bool = True
+    account_active: bool = True
+
+
+class OrganizationMemberUpdate(BaseModel):
+    expected_revision: int = Field(ge=0)
+    is_active: bool | None = None
+    role: str | None = Field(default=None, pattern="^(admin|org_admin|manager|user|guest)$")
 
 
 class OrganizationStructureResponse(BaseModel):

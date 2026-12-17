@@ -2692,7 +2692,25 @@ z-index: 29;
 width: min(420px, calc(100vw - 36px));
 max-height: calc(100dvh - var(--topbar) - 60px);
 overflow: auto;
+background: white;
+padding: 16px;
+border: 1px solid var(--line);
+border-radius: 12px;
+box-shadow: 0 8px 32px rgb(22 35 58 / 16%);
     }
+.pipeline-drawer .section-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pipeline-drawer .section-header button { width: auto; }
+.report-review summary { cursor: pointer; font-weight: 600; }
+.report-review pre {
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.65;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .pipeline-drawer textarea {
 display: block;
 width: 100%;

@@ -12,15 +12,22 @@ class Settings(BaseSettings):
     app_name: str = "Hermes Enterprise Platform API"
     app_env: str = "development"
     office_approval_levels: dict[int, Literal[1, 2]] = Field(default_factory=dict)
+    # 两层键均为内部 ID，不能仅按用户名或邮箱匹配多个公司。
+    office_channels: dict[int, dict[int, list[Literal["email", "feishu", "dingtalk"]]]] = Field(default_factory=dict)
+    office_webhooks: dict[int, dict[int, dict[str, SecretStr]]] = Field(default_factory=dict)
+    office_reminder_hours: int = Field(default=24, ge=1, le=720)
     debug: bool = False
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     expose_docs: bool = True
     database_url: str = "sqlite+aiosqlite:///./agent_platform.db"
+    database_pool_size: int | None = Field(default=None, ge=1)
+    database_connection_budget: int | None = Field(default=None, ge=1)
+    web_concurrency: int = Field(default=1, ge=1)
     jwt_secret_key: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
-    refresh_token_expire_days: int = 7
+    access_token_expire_minutes: int = Field(default=15, gt=0)
+    refresh_token_expire_days: int = Field(default=7, gt=0)
     hermes_profiles_root: Path = Path("./data/hermes-profiles")
     hermes_api_url: str = "http://127.0.0.1:8642"
     hermes_knowledge_api_url: str = "http://127.0.0.1:8643"
@@ -95,7 +102,7 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: float = Field(default=10.0, gt=0)
     upload_dir: Path = Path("./uploads")
     cors_origins: list[str] = ["http://localhost:5173"]
-    single_user_mode: bool = True
+    single_user_mode: bool = False
     admin_username: str = "admin"
     admin_password: str = "admin123"
     admin_email: str = "admin@example.com"
@@ -106,6 +113,22 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
         return value
+
+    @model_validator(mode="after")
+    def validate_pool_budget(self) -> "Settings":
+        if self.database_connection_budget is not None:
+            if self.database_pool_size is not None:
+                raise ValueError("DATABASE_POOL_SIZE 和 DATABASE_CONNECTION_BUDGET 只能设置一个")
+            if self.database_connection_budget < self.web_concurrency:
+                raise ValueError("连接总预算不能小于 WEB_CONCURRENCY")
+        return self
+
+    @property
+    def worker_pool_size(self) -> int | None:
+        # 每个进程独立建池，余数留空，避免总连接数超过预算。
+        if self.database_connection_budget is not None:
+            return self.database_connection_budget // self.web_concurrency
+        return self.database_pool_size
 
     @model_validator(mode="before")
     @classmethod

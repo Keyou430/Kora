@@ -1,0 +1,29 @@
+[
+  {
+    "workers": 1,
+    "samples": 137,
+    "wall_seconds": 10.06,
+    "process_cpu_seconds": 3.56,
+    "total_p95_ms": 100.94,
+    "before_checkout_p95_ms": 2.02,
+    "after_checkout_p95_ms": 97.9
+  },
+  {
+    "workers": 15,
+    "samples": 350,
+    "wall_seconds": 10.35,
+    "process_cpu_seconds": 9.39,
+    "total_p95_ms": 628.46,
+    "before_checkout_p95_ms": 3.51,
+    "after_checkout_p95_ms": 609.71
+  },
+  {
+    "workers": 30,
+    "samples": 364,
+    "wall_seconds": 10.79,
+    "process_cpu_seconds": 9.19,
+    "total_p95_ms": 1579.93,
+    "before_checkout_p95_ms": 1162.46,
+    "after_checkout_p95_ms": 550.63
+  }
+]

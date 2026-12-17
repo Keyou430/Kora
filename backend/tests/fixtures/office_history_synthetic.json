@@ -1,0 +1,12 @@
+{
+  "membership_map": [[1, 4, 40]],
+  "records": [
+    {"source_system":"old","organization_id":1,"source_number":"R1","source_membership_id":4,"type":"expense","status":"approved","approval_time":null,"amount_cents":700,"attachment_digest":"sha256:synthetic-1"},
+    {"source_system":"old","organization_id":1,"source_number":"R2","source_membership_id":4,"type":"leave","status":"in_progress"},
+    {"source_system":"old","organization_id":1,"source_number":"R3","source_membership_id":90,"type":"leave","status":"approved"},
+    {"source_system":"old","organization_id":1,"source_number":"R4","source_membership_id":4,"type":"leave","status":"approved","attachment_missing":true},
+    {"source_system":"old","organization_id":1,"source_number":"R1","source_membership_id":4,"type":"expense","status":"approved"},
+    {"source_system":"old","organization_id":1,"source_number":"R5","source_membership_id":4,"type":"expense","status":"rejected","approval_time":"2026-12-01T00:00:00Z"},
+    {"source_system":"old","organization_id":1,"source_number":"R6","source_membership_id":4,"type":"leave","status":"approved","attachment_digest_changed":true}
+  ]
+}

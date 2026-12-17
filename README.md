@@ -1,10 +1,33 @@
 # Kora · 衡序企业智能协同平台
 
-本分支基于 APS `60b0347`，新增请假、审批、统一待办、站内消息和异常改派。登录入口为 `/portal`，根路径仍保留上游入口。先阅读 [试点部署、验收和回退手册](docs/office-pilot-runbook.md)，下方英文说明仅作上游参考。
+Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理督办、人事入转调离、请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径保留上游入口。
+
+- [V1.0 本地候选版里程碑计划与验收标准](docs/superpowers/plans/2026-12-17-kora-v1-milestones.md)
+- [M3 本地候选版验收通过 · 3a005e8 · 测试、截图、双 Sonar 与压测证据](docs/验收/Kora-V1-RC.md)
+- [M1 办公流程与权限修复](docs/验收/Kora-V1-M1.md) · [M2 四个子系统的业务单据与 Agent 对账](docs/验收/Kora-V1-M2.md)
+- [P4 并行与退回、消息回执、明细导出、库位调拨与百并发验收](docs/Kora-P4业务与流程验收.md)
+- [P3 多轮办理、库存、人才与培训、流程监控、报表](docs/Kora-P3业务与流程验收.md)
+- [P2 业务中心、智能办理、招聘、培训、关怀、采购与运营分析](docs/Kora-P2业务与智能办理验收.md)
+- [P1 授权检查、督办、人事与财务台账的配置和本地复验](docs/Kora-P1业务与权限验收.md)
+- [Agent 工具授权和标准连接器](docs/Kora-Agent工具与连接器.md)
+- [授权管理、三维数据范围和 16 个子系统入口](docs/Kora-权限与子系统接入.md)
+- [公共流程接入与验收记录](docs/Kora-下一阶段验收记录.md) · [管理员配置与接入规则](docs/office-pilot-runbook.md#公共流程与本地复验) · [业务离线预演](docs/Kora-业务适配.md)
+- [第三轮待办优化与规模回归](docs/Kora-下一阶段验收记录.md#第三轮待办优化与规模回归)
+- [60 并发连接调度与多模板压测](docs/Kora-下一阶段验收记录.md#连接调度与多模板压测)
+- [模板积压与并发复测](docs/Kora-下一阶段验收记录.md#存量模板并发复测) · [隔离压测及 PostgreSQL 连接预算](docs/office-pilot-runbook.md#隔离验证)
+- [前期实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
+- [桌面工作台](docs/预览/统一集成/联调-1440-主管首页.png) 与 [手机办事大厅](docs/预览/统一集成/联调-390-office.png)
+- [部署、验收及回退手册](docs/office-pilot-runbook.md) 供后续试点使用。本轮仅在本地隔离环境验证。外部模型和通知默认不启用。
 
 在独立试点环境准备 Docker Compose v2 和启用 pgvector 的 PostgreSQL。进入本仓库的 `deploy`，首次配置时复制 `.env.example` 为 `.env`，设置独立数据库、JWT、管理员和审计密钥，按手册核对备份与组织配置。确认 `SINGLE_USER_MODE=false` 后执行 `sh scripts/up.sh`。服务启动会升级数据库并同步默认角色。浏览器默认访问 [本地工作台](http://127.0.0.1:8080/portal)。
 
-回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。目标数据库版本为 `20261213_0026`。
+回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。当前源码的数据库迁移版本为 `20261216_0038`。
+
+## 管理员固定流程
+
+组织管理员在 `/organization` 选择业务和适用部门，编辑节点，选取试算人，核对路径后发布。十八类申请、项目交接和报告复核共用流程引擎。督办、人事入转调离、招聘需求、应聘、培训、关怀和采购必须先由管理员发布模板。员工通过 `/inbox` 办理分给自己的任务。已提交的单据保留原版本。回退通过复制历史版本并重新发布完成。
+
+本地开发使用 Python 3.12、Node.js、PostgreSQL 和 pgvector。先在独立虚拟环境安装 `backend/requirements-dev.txt`，按[手册](docs/office-pilot-runbook.md#公共流程与本地复验)配置独立测试库和临时密钥。在 `backend` 运行 `python -m alembic upgrade head` 和 `python -m pytest -q -ra`，在 `web-platform` 运行 `npm ci`、`npm test`、`npx vitest run`、`npm run lint` 和 `npm run build`。浏览器演练使用构建文件与进程内 API，无需启动 Web 服务。
 
 ## 项目导航
 
@@ -17,7 +40,7 @@
 
 下载仓库后可用浏览器打开上述 HTML 文件。离线演示使用虚构数据，真实多人操作需按手册部署。
 
-![统一办公工作台](docs/预览/联调-1440-工作台.png)
+![统一办公工作台](docs/预览/统一集成/联调-1440-主管首页.png)
 
 ## 上游 Hermes Enterprise Agent Platform
 

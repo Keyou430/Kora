@@ -7,8 +7,20 @@ from app.models import Organization, OrganizationMembership, Permission, Role, R
 from app.services.hermes_manager import profile_manager
 from app.services.organization_structure import ensure_organization_structure
 
+ORG_ADMIN = "org:admin"
+KNOWLEDGE_GOVERN = "knowledge:govern"
+KNOWLEDGE_OPS = "knowledge:ops"
+AUDIT_READ = "audit:read"
+AGENT_ADMIN = "agent:admin"
+PROJECTS_MANAGE = "projects:manage"
+SKILLS_GOVERN = "skills:govern"
+PIPELINE_OBSERVE = "pipeline:observe"
+SYSTEMS_READ = "systems:read"
+SYSTEMS_ACCESS = "systems:access"
+
 DEFAULT_ROLES = {
     "admin": ["*"],
+    "org_admin": [ORG_ADMIN],
     "manager": ["users:read", "content:*"],
     "user": ["profile:own", "content:own"],
     "guest": ["knowledge:read"],
@@ -22,14 +34,14 @@ DEFAULT_PERMISSIONS = {
     "knowledge:read": "Read organization knowledge",
     "knowledge:write": "Write organization knowledge",
     "knowledge:share": "Share owned knowledge",
-    "knowledge:govern": "Govern organization knowledge",
-    "knowledge:ops": "Read knowledge operations",
+    KNOWLEDGE_GOVERN: "Govern organization knowledge",
+    KNOWLEDGE_OPS: "Read knowledge operations",
     "experience:read": "Read organization experience methods",
     "experience:write": "Write organization experience methods",
-    "audit:read": "Read organization audit events",
+    AUDIT_READ: "Read organization audit events",
     "members:invite": "Invite organization guests",
-    "agent:admin": "Manage Hermes profile metadata",
-    "org:admin": "Manage organization users, roles, and structure",
+    AGENT_ADMIN: "Manage Hermes profile metadata",
+    ORG_ADMIN: "Manage organization users, roles, and structure",
     "org:read": "Read organization structure",
     "portal:read": "Read organization portal",
     "portal:manage": "Manage organization portal",
@@ -45,21 +57,34 @@ DEFAULT_PERMISSIONS = {
     "skills:publish": "Publish reviewed skills",
     "projects:read": "Read scoped projects",
     "projects:write": "Create and update scoped projects",
-    "projects:manage": "Manage project rosters and placements",
+    PROJECTS_MANAGE: "Manage project rosters and placements",
     "skills:share": "Share owned skills with organization members",
-    "skills:govern": "Promote reviewed skills for organization discovery",
+    SKILLS_GOVERN: "Promote reviewed skills for organization discovery",
     "reminders:read": "Read scoped reminders",
     "reminders:write": "Write scoped reminders",
     "pipeline:read": "Read owned pipeline tasks and outputs",
     "pipeline:write": "Create and update owned pipeline tasks",
     "pipeline:run": "Run owned pipeline tasks",
-    "pipeline:observe": "Observe pipeline operational metadata",
+    PIPELINE_OBSERVE: "Observe pipeline operational metadata",
     "decisions:read": "Read owned dashboard decisions",
     "decisions:decide": "Decide owned dashboard decisions",
+    SYSTEMS_READ: "Read available systems",
+    "systems:manage": "Manage organization system templates",
+    SYSTEMS_ACCESS: "Access available systems",
+    "roles:read": "Read role definitions",
+    "roles:manage": "Manage platform role definitions",
+    "permissions:read": "Read permission grants",
+    "permissions:assign": "Assign platform permissions",
+    "data_scope:read": "Read data scope settings",
+    "data_scope:manage": "Manage data scope settings",
+    "workflow:manage": "Manage organization workflow templates",
+    "workflow:publish": "Publish organization workflow templates",
 }
 DEFAULT_ROLE_PERMISSIONS = {
     "admin": tuple(DEFAULT_PERMISSIONS),
     "manager": (
+        SYSTEMS_READ,
+        SYSTEMS_ACCESS,
         "office:apply",
         "office:review",
         "users:read",
@@ -67,12 +92,12 @@ DEFAULT_ROLE_PERMISSIONS = {
         "knowledge:read",
         "knowledge:write",
         "knowledge:share",
-        "knowledge:govern",
-        "knowledge:ops",
+        KNOWLEDGE_GOVERN,
+        KNOWLEDGE_OPS,
         "experience:read",
         "experience:write",
-        "audit:read",
-        "agent:admin",
+        AUDIT_READ,
+        AGENT_ADMIN,
         "profile:read",
         "memory:read",
         "memory:write",
@@ -86,17 +111,19 @@ DEFAULT_ROLE_PERMISSIONS = {
         "work_items:write",
         "projects:read",
         "projects:write",
-        "projects:manage",
+        PROJECTS_MANAGE,
         "skills:share",
-        "skills:govern",
+        SKILLS_GOVERN,
         "pipeline:read",
         "pipeline:write",
         "pipeline:run",
-        "pipeline:observe",
+        PIPELINE_OBSERVE,
         "decisions:read",
         "decisions:decide",
     ),
     "user": (
+        SYSTEMS_READ,
+        SYSTEMS_ACCESS,
         "office:apply",
         "office:review",
         "chat:use",
@@ -129,6 +156,20 @@ DEFAULT_ROLE_PERMISSIONS = {
         "chat:use",
         "knowledge:read",
         "experience:read",
+    ),
+    "org_admin": (
+        "office:apply", "office:review", "office:reassign", "chat:use",
+        "chat:route", "knowledge:read", "knowledge:write", "knowledge:share",
+        KNOWLEDGE_GOVERN, KNOWLEDGE_OPS, "experience:read", "experience:write",
+        AUDIT_READ, "members:invite", AGENT_ADMIN, ORG_ADMIN, "org:read",
+        "portal:read", "portal:manage", "work_items:read", "work_items:write",
+        "users:read", "profile:read", "memory:read", "memory:write", "skills:read",
+        "skills:write", "skills:review", "skills:publish", "projects:read",
+        "projects:write", PROJECTS_MANAGE, "skills:share", SKILLS_GOVERN,
+        "reminders:read", "reminders:write", "pipeline:read", "pipeline:write",
+        "pipeline:run", PIPELINE_OBSERVE, "decisions:read", "decisions:decide",
+        SYSTEMS_READ, "systems:manage", SYSTEMS_ACCESS, "roles:read",
+        "permissions:read", "data_scope:read", "workflow:manage", "workflow:publish",
     ),
 }
 

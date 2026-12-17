@@ -110,8 +110,9 @@ async def test_invalid_cron_is_rejected_at_task_creation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("weeks_late, minutes_late", [(0, 50), (2, 0), (2, 50)])
 async def test_due_task_enqueues_exactly_one_scheduled_run_and_advances(
-    client: AsyncClient, admin_headers: dict[str, str]
+    client: AsyncClient, admin_headers: dict[str, str], weeks_late: int, minutes_late: int
 ) -> None:
     created = await client.post(
         "/api/pipeline/tasks",
@@ -133,11 +134,13 @@ async def test_due_task_enqueues_exactly_one_scheduled_run_and_advances(
     async with SessionLocal() as db:
         task = await db.get(PipelineTask, task_id)
         assert task is not None
-        # Simulate a slot that became due an hour ago.
-        task.next_run_at = datetime.now(UTC) - timedelta(hours=1)
+        # 固定在周三，覆盖准点恢复和跨过多个周期后恢复，不依赖测试当天的时钟。
+        latest = datetime(2026, 12, 16, 9, tzinfo=UTC)
+        now = latest + timedelta(minutes=minutes_late)
+        task.next_run_at = latest - timedelta(weeks=weeks_late)
         await db.commit()
 
-        first = await schedule_due_pipeline_tasks(db)
+        first = await schedule_due_pipeline_tasks(db, now=now)
         assert first == 1
         runs = list(
             (
@@ -149,14 +152,14 @@ async def test_due_task_enqueues_exactly_one_scheduled_run_and_advances(
         assert len(runs) == 1
         assert runs[0].trigger_kind == "scheduled"
         assert runs[0].status == "queued"
-        assert runs[0].scheduled_for is not None
+        assert _utc(runs[0].scheduled_for) == latest
         await db.commit()
 
         # Second scheduling pass must not duplicate the slot.
         task = await db.get(PipelineTask, task_id)
         assert task is not None
-        assert _utc(task.next_run_at) > datetime.now(UTC)
-        assert await schedule_due_pipeline_tasks(db) == 0
+        assert _utc(task.next_run_at) == latest + timedelta(weeks=1)
+        assert await schedule_due_pipeline_tasks(db, now=now) == 0
 
 
 @pytest.mark.asyncio

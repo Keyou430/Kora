@@ -43,7 +43,6 @@ sandbox:
     - tr
   allowed_directories:
     - "./data"
-    - "/tmp/hermes"
   default_timeout: 30.0
   max_output_bytes: 1048576
 
@@ -52,7 +51,6 @@ file_ops:
   allowed_directories:
     - "."
     - "./data"
-    - "/tmp/hermes"
   allowed_extensions:
     - ".txt"
     - ".md"

@@ -30,8 +30,6 @@ from app.services.delivery_outbox_worker import (
     recover_stale_delivery_claims,
 )
 
-pytestmark = pytest.mark.asyncio
-
 
 class FakeRouter:
     def __init__(self) -> None:

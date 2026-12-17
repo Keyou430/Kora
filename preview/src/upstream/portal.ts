@@ -80,6 +80,6 @@ export function mapPortal(data: Record<string, unknown>): PortalViewModel {
         };
       }),
     slogan: readString(company.slogan, "Enterprise Workspace"),
-    todos: readArray(data.todos).slice(0, 5).map(mapTodo),
+    todos: readArray(data.todos).slice(0, 5).map((value, index) => mapTodo(value, index)),
   };
 }

@@ -1,0 +1,104 @@
+{
+  "machine": "Windows-11-10.0.26100-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cores": 16,
+  "python": "3.12.3",
+  "seed": 42,
+  "members_requests_pending": [
+    1000,
+    100000,
+    10000
+  ],
+  "projects": {},
+  "runs": [
+    {
+      "workers": 5,
+      "metrics": {
+        "inbox": {
+          "requests": 35,
+          "p50_ms": 1614.21,
+          "p95_ms": 2009.23,
+          "p99_ms": 2020.4,
+          "error_rate": 0.0,
+          "mean_sql": 8.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 35
+          }
+        },
+        "draft": {
+          "requests": 35,
+          "p50_ms": 88.8,
+          "p95_ms": 450.45,
+          "p99_ms": 660.66,
+          "error_rate": 0.0,
+          "mean_sql": 14.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "201": 35
+          }
+        },
+        "submit": {
+          "requests": 35,
+          "p50_ms": 81.45,
+          "p95_ms": 506.22,
+          "p99_ms": 517.07,
+          "error_rate": 0.0,
+          "mean_sql": 29.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 35
+          }
+        },
+        "approve": {
+          "requests": 35,
+          "p50_ms": 89.07,
+          "p95_ms": 844.79,
+          "p99_ms": 1418.74,
+          "error_rate": 0.0,
+          "mean_sql": 29.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 35
+          }
+        },
+        "preview": {
+          "requests": 35,
+          "p50_ms": 40.81,
+          "p95_ms": 346.12,
+          "p99_ms": 417.27,
+          "error_rate": 0.0,
+          "mean_sql": 11.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 35
+          }
+        },
+        "detail": {
+          "requests": 35,
+          "p50_ms": 45.66,
+          "p95_ms": 60.4,
+          "p99_ms": 144.2,
+          "error_rate": 0.0,
+          "mean_sql": 13.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 35
+          }
+        }
+      },
+      "lock_samples": 34,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    }
+  ],
+  "duration": 15,
+  "warmup": 3,
+  "template": true,
+  "template_backlog": true,
+  "backlog_applicants": 497,
+  "unfinished_new_requests": 0,
+  "active_tasks": 10000,
+  "new_active_tasks": 0,
+  "remaining_inbox": 10000
+}

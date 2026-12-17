@@ -14,7 +14,9 @@ import {
 
 import type { OfficeService } from "../api/services/officeService";
 import { InboxPage } from "./InboxPage";
-import { Skyline } from "./OfficeArt";
+import { OfficeIcon } from "./OfficeIcon";
+import { ApplicationPicker } from "./ApplicationPicker";
+import { Progress } from "./OfficeOverview";
 import { useOfficeQuery } from "./officeHooks";
 import { Feedback } from "./officeUi";
 
@@ -23,6 +25,8 @@ type PortalPageProps = {
   cache: PageCache;
   organizationId: number | null;
   service: EnterpriseService;
+  showSystemsLink?: boolean;
+  showAccessLink?: boolean;
 };
 
 type PageStatus = "loading" | "empty" | "error" | "forbidden" | "success";
@@ -40,7 +44,7 @@ type PortalLink = {
 
 type PortalViewModel = {
   activities: string[];
-  announcements: string[];
+  announcements: PortalLink[];
   collaborators: string[];
   companyName: string;
   currentUserName: string;
@@ -75,10 +79,9 @@ function mapPortal(data: EnterprisePortalResponse): PortalViewModel {
       .slice(0, 5)
       .map((announcement, index) => {
         const item = asObject(announcement);
-        return readString(
-          item.title,
-          readString(item.name, `公告 ${index + 1}`),
-        );
+        const title = readString(item.title, readString(item.name, `公告 ${index + 1}`));
+        const id = typeof item.id === "number" ? String(item.id) : readString(item.id).trim();
+        return { id: id || `announcement-${index}`, title };
       }),
     collaborators: readArray(data.collaborators)
       .slice(0, 5)
@@ -107,7 +110,7 @@ function mapPortal(data: EnterprisePortalResponse): PortalViewModel {
         };
       }),
     slogan: readString(company.slogan, "Enterprise Workspace"),
-    todos: readArray(data.todos).slice(0, 5).map(mapTodo),
+    todos: readArray(data.todos).slice(0, 5).map((value, index) => mapTodo(value, index)),
   };
 }
 
@@ -120,31 +123,90 @@ function messageForError(error: unknown) {
 export function PortalPage(props: PortalPageProps) {
   if (!props.office) return <LegacyPortal {...props} />;
   if (!props.organizationId) return <p role="alert">没有企业门户访问权限</p>;
-  return <PilotHome key={props.organizationId} office={props.office} service={props.service} />;
+  return <PilotHome key={props.organizationId} office={props.office} service={props.service} showSystemsLink={props.showSystemsLink} showAccessLink={props.showAccessLink} />;
 }
 
-function PilotHome({office,service}:{office:OfficeService;service:EnterpriseService}) {
-  const {value,error,reload}=useOfficeQuery(useCallback(async()=>mapPortal(await service.getPortal()),[service]));
-  return <>
-    <div className="hx-hero"><Skyline/>
-      <h1>{value?.currentUserName??"欢迎"}，你好</h1>
-      <p>{value?.companyName}　{new Date().toLocaleDateString("zh-CN",{dateStyle:"full"})}</p>
-      <a className="hx-primary" href="/office?new=leave">＋ 发起请假</a>
+const shortcuts = [
+  ["attendance", "考勤打卡", "/services"],
+  ["expense", "费用报销", "/office?new=expense"],
+  ["certificate", "人事证明", "/office?new=certificate"],
+  ["seal", "用印申请", "/office?new=seal"],
+  ["repair", "设备报修", "/office?new=repair"],
+  ["asset", "资产借用", "/office?new=asset"],
+];
+const views = { inbox: "待我处理", mine: "我发起的", handled: "已办理" };
+
+function PilotHome({ office, service, showSystemsLink, showAccessLink }: Readonly<{
+  office: OfficeService;
+  service: EnterpriseService;
+  showSystemsLink?: boolean;
+  showAccessLink?: boolean;
+}>) {
+  const { value, error, reload } = useOfficeQuery(useCallback(async () => mapPortal(await service.getPortal()), [service]));
+  const [view, setView] = useState<keyof typeof views>("inbox");
+  const [creating, setCreating] = useState(false);
+  const today = new Date();
+  return (
+    <div className="hx-home">
+      <div className="hx-hero">
+        <div>
+          <h1>工作台</h1>
+          <small>{today.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}　{today.toLocaleDateString("zh-CN", { weekday: "long" })}</small>
+        </div>
+        <div className="hx-actions">
+          <a href="/office?new=leave"><OfficeIcon id="leave"/>快速请假</a>
+          <button className="hx-primary" onClick={() => setCreating(true)}>
+            <OfficeIcon id="plus"/>发起申请
+          </button>
+        </div>
+      </div>
+      {creating && <ApplicationPicker onDismiss={() => setCreating(false)}/>}
+      <div className="hx-columns">
+        <section className="hx-card hx-queue" aria-label="个人事项">
+          <fieldset className="hx-switch" aria-label="事项视图">
+            {(Object.keys(views) as (keyof typeof views)[]).map(key =>
+              <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{views[key]}</button>
+            )}
+          </fieldset>
+          {view === "inbox"
+            ? <InboxPage service={office} compact/>
+            : <Progress key={view} service={office} scope={view}/>}
+        </section>
+        <div className="hx-stack">
+          <section className="hx-card hx-services">
+            <div className="hx-title"><h2>常用服务</h2><a href="/office?scope=new">全部申请 <OfficeIcon id="arrow"/></a></div>
+            <div className="hx-quick">
+              {shortcuts.map(([icon, name, href]) =>
+                <a key={icon} href={href}><OfficeIcon id={icon}/>{name}</a>
+              )}
+            </div>
+          </section>
+          <section className="hx-card hx-announcements">
+            <h2><OfficeIcon id="notice"/>企业公告</h2>
+            {value ? <Announcements items={value.announcements}/> : <Feedback error={error} reload={reload}/>}
+          </section>
+          {(showSystemsLink || showAccessLink) && (
+            <section className="hx-admin-links" aria-label="组织管理快捷入口">
+              {showSystemsLink && <a href="/systems"><OfficeIcon id="systems"/>子系统入口</a>}
+              {showAccessLink && <a href="/access"><OfficeIcon id="access"/>授权管理</a>}
+            </section>
+          )}
+        </div>
+      </div>
     </div>
-    <div className="hx-columns">
-      <InboxPage service={office} compact/>
-      <section className="hx-card"><h2>企业公告</h2>
-        {value?(value.announcements.length?value.announcements.map((a,i)=><p key={i}>{a}</p>):<p>暂无公告</p>):<Feedback error={error} reload={reload}/>}
-      </section>
-    </div>
-  </>;
+  );
+}
+
+function Announcements({ items }: Readonly<{ items: PortalLink[] }>) {
+  if (!items.length) return <p>暂无公告</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.title}</li>)}</ul>;
 }
 
 function LegacyPortal({
   cache,
   organizationId,
   service,
-}: PortalPageProps) {
+}: Pick<PortalPageProps, "service" | "cache" | "organizationId">) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",
@@ -286,15 +348,7 @@ function LegacyPortal({
 
           <section aria-label="门户公告">
             <h2>公告</h2>
-            {viewModel.announcements.length ? (
-              <ul>
-                {viewModel.announcements.map((announcement) => (
-                  <li key={announcement}>{announcement}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>暂无公告</p>
-            )}
+            <Announcements items={viewModel.announcements}/>
           </section>
 
           <section aria-label="门户待办">

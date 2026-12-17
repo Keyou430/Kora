@@ -2,6 +2,7 @@ export * from "./authService";
 export * from "./dashboardService";
 export * from "./enterprisePortalMapper";
 export * from "./enterpriseService";
+export * from "./systemsAccessService";
 export {
   createChatService,
   type ChatMessageListQuery,

@@ -1,0 +1,125 @@
+{
+  "machine": "Windows-11-10.0.26100-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cores": 16,
+  "python": "3.12.3",
+  "seed": 42,
+  "members_requests_pending": [
+    1000,
+    100000,
+    10000
+  ],
+  "projects": {
+    "10": {
+      "legacy": {
+        "sql": 54,
+        "ms": 65.78
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 6.88
+      }
+    },
+    "100": {
+      "legacy": {
+        "sql": 504,
+        "ms": 533.12
+      },
+      "batch": {
+        "sql": 5,
+        "ms": 7.49
+      }
+    }
+  },
+  "runs": [
+    {
+      "workers": 30,
+      "metrics": {
+        "inbox": {
+          "requests": 2042,
+          "p50_ms": 711.73,
+          "p95_ms": 1263.74,
+          "p99_ms": 1629.1,
+          "error_rate": 0.0,
+          "mean_sql": 8.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 2042
+          }
+        },
+        "draft": {
+          "requests": 2042,
+          "p50_ms": 670.55,
+          "p95_ms": 1229.84,
+          "p99_ms": 1600.19,
+          "error_rate": 0.0,
+          "mean_sql": 14.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "201": 2042
+          }
+        },
+        "submit": {
+          "requests": 2042,
+          "p50_ms": 938.47,
+          "p95_ms": 1526.44,
+          "p99_ms": 1972.23,
+          "error_rate": 0.0,
+          "mean_sql": 29.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 2042
+          }
+        },
+        "approve": {
+          "requests": 2042,
+          "p50_ms": 941.56,
+          "p95_ms": 1516.02,
+          "p99_ms": 2021.23,
+          "error_rate": 0.0,
+          "mean_sql": 29.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 2042
+          }
+        },
+        "preview": {
+          "requests": 2042,
+          "p50_ms": 600.0,
+          "p95_ms": 1118.11,
+          "p99_ms": 1568.85,
+          "error_rate": 0.0,
+          "mean_sql": 11.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 2042
+          }
+        },
+        "detail": {
+          "requests": 2042,
+          "p50_ms": 623.06,
+          "p95_ms": 1204.17,
+          "p99_ms": 1657.01,
+          "error_rate": 0.0,
+          "mean_sql": 13.0,
+          "observed_lock_waits": 0,
+          "statuses": {
+            "200": 2042
+          }
+        }
+      },
+      "lock_samples": 941,
+      "samples_waiting": 0,
+      "max_waiting": 0
+    }
+  ],
+  "duration": 300,
+  "warmup": 60,
+  "template": true,
+  "template_backlog": true,
+  "backlog_applicants": 497,
+  "unfinished_new_requests": 0,
+  "active_tasks": 10000,
+  "new_active_tasks": 0,
+  "remaining_inbox": 10000
+}

@@ -3,10 +3,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, require_permission
+from app.config import get_settings
 from app.database import get_db
 from app.models import (
     OrganizationMembership,
@@ -18,6 +19,7 @@ from app.models import (
     User,
 )
 from app.schemas.organization import (
+    OrganizationMemberUpdate,
     OrganizationPersonResponse,
     OrganizationPlacementBatch,
     OrganizationPlacementInput,
@@ -32,6 +34,8 @@ from app.schemas.organization import (
     OrganizationUnitUpdate,
     RevisionRequest,
 )
+from app.auth.data_scope import member_filter
+from app.services.access_matrix import role_matrix
 from app.services.audit import record_audit
 from app.services.organization_structure import ensure_organization_structure
 
@@ -48,8 +52,9 @@ OrganizationAdminContext = Annotated[
 
 async def structure_snapshot(
     db: AsyncSession,
-    organization_id: int,
+    context: OrganizationContext,
 ) -> OrganizationStructureResponse:
+    organization_id = context.organization_id
     state = await db.get(OrganizationStructureState, organization_id)
     if state is None:
         raise RuntimeError("Organization structure state is missing")
@@ -83,7 +88,7 @@ async def structure_snapshot(
         (
             await db.scalars(
                 select(OrganizationPlacement)
-                .where(OrganizationPlacement.organization_id == organization_id)
+                .where(member_filter(context, OrganizationPlacement.organization_id, OrganizationPlacement.membership_id))
                 .order_by(OrganizationPlacement.membership_id)
             )
         ).all()
@@ -94,8 +99,7 @@ async def structure_snapshot(
             .join(User, User.id == OrganizationMembership.user_id)
             .join(Role, Role.id == OrganizationMembership.role_id)
             .where(
-                OrganizationMembership.organization_id == organization_id,
-                OrganizationMembership.is_active.is_(True),
+                member_filter(context, OrganizationMembership.organization_id, OrganizationMembership.id),
                 OrganizationMembership.member_type == "internal",
             )
             .order_by(User.username, OrganizationMembership.id)
@@ -118,9 +122,12 @@ async def structure_snapshot(
                 membership_id=membership.id,
                 user_id=user.id,
                 username=user.username,
+                display_name=user.display_name,
                 email=user.email,
                 role=role.name,
                 member_type=membership.member_type,
+                is_active=membership.is_active,
+                account_active=user.is_active,
             )
             for membership, user, role in people_rows
         ],
@@ -350,7 +357,19 @@ async def get_structure(
     context: OrganizationReadContext,
 ) -> OrganizationStructureResponse:
     await ensure_structure(db, context.organization_id)
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
+
+
+@router.get("/roles")
+async def list_organization_roles(
+    db: DbSession,
+    context: Annotated[OrganizationContext, Depends(require_permission("roles:read", "permissions:read"))],
+) -> list[dict]:
+    """列出角色和有效权限码，便于管理员确认授权范围。"""
+    return [
+        {"name": row["name"], "permissions": row["permissions"]}
+        for row in await role_matrix(db, context)
+    ]
 
 
 @router.post(
@@ -395,7 +414,7 @@ async def create_unit(
         details={"name": unit.name, "parent_id": unit.parent_id},
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
 
 
 @router.patch("/units/{unit_id}", response_model=OrganizationStructureResponse)
@@ -440,7 +459,7 @@ async def update_unit(
         details={"before": before, "after": changes},
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
 
 
 @router.delete("/units/{unit_id}", status_code=204, response_model=None)
@@ -520,7 +539,7 @@ async def create_position(
         details={"title": position.title, "unit_id": position.unit_id},
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
 
 
 @router.patch("/positions/{position_id}", response_model=OrganizationStructureResponse)
@@ -558,7 +577,7 @@ async def update_position(
         details={"before": before, "after": changes},
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
 
 
 @router.delete("/positions/{position_id}", status_code=204, response_model=None)
@@ -617,7 +636,7 @@ async def update_placement(
         details=item.model_dump(),
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
 
 
 @router.post(
@@ -639,4 +658,73 @@ async def update_placements_batch(
         details={"membership_ids": [item.membership_id for item in payload.items]},
     )
     await db.commit()
-    return await structure_snapshot(db, context.organization_id)
+    return await structure_snapshot(db, context)
+
+
+@router.patch("/members/{membership_id}", response_model=OrganizationStructureResponse,
+    responses={403: {"description": "当前成员无权操作"}, 404: {"description": "资源不存在"}, 409: {"description": "配置已变更或数据冲突"}, 422: {"description": "参数无效"}},
+)
+async def update_member(
+    membership_id: int,
+    payload: OrganizationMemberUpdate,
+    db: DbSession,
+    context: OrganizationAdminContext,
+) -> OrganizationStructureResponse:
+    state = await locked_state(db, context.organization_id, payload.expected_revision)
+    member = await db.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == context.organization_id,
+            OrganizationMembership.id == membership_id,
+            OrganizationMembership.member_type == "internal",
+        )
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Organization member not found")
+    role = await db.get(Role, member.role_id)
+    member_user = await db.get(User, member.user_id)
+    if context.role.name != "admin":
+        # org_admin 只能管理普通成员，不得影响全局管理员或其他组织的管理员身份。
+        if (role and role.name == "admin") or (
+            member_user and member_user.username == get_settings().admin_username
+        ):
+            raise HTTPException(status_code=403, detail="Platform administrators are protected")
+        if payload.role is not None and payload.role not in {"manager", "user", "guest"}:
+            raise HTTPException(status_code=403, detail="Organization admins cannot assign platform roles")
+    if payload.is_active is False and role and role.name == "admin":
+        admins = await db.scalar(
+            select(func.count(OrganizationMembership.id))
+            .join(Role, Role.id == OrganizationMembership.role_id)
+            .where(
+                OrganizationMembership.organization_id == context.organization_id,
+                OrganizationMembership.is_active.is_(True),
+                Role.name == "admin",
+            )
+        )
+        if int(admins or 0) <= 1:
+            raise HTTPException(status_code=409, detail="组织必须保留至少一名启用的管理员")
+    if payload.role is not None:
+        target_role = await db.scalar(select(Role).where(Role.name == payload.role))
+        if target_role is None:
+            raise HTTPException(status_code=422, detail="角色不存在")
+        if role and role.name == "admin" and target_role.name != "admin":
+            admins = await db.scalar(
+                select(func.count(OrganizationMembership.id))
+                .join(Role, Role.id == OrganizationMembership.role_id)
+                .where(
+                    OrganizationMembership.organization_id == context.organization_id,
+                    OrganizationMembership.is_active.is_(True), Role.name == "admin",
+                )
+            )
+            if int(admins or 0) <= 1:
+                raise HTTPException(status_code=409, detail="组织必须保留至少一名管理员")
+        member.role_id = target_role.id
+    if payload.is_active is not None:
+        member.is_active = payload.is_active
+    state.revision += 1
+    await record_audit(
+        db, context.membership, action="organization.member.update",
+        resource_type="organization_membership", resource_id=str(member.id),
+        details=payload.model_dump(exclude={"expected_revision"}, exclude_none=True),
+    )
+    await db.commit()
+    return await structure_snapshot(db, context)

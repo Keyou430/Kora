@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { AppRuntime } from "./appRuntime";
+import type { OfficeService } from "../api/services/officeService";
 import { App } from "./App";
 import { appRoutes, isReactOwnedRoute } from "./routes";
 
@@ -129,6 +130,15 @@ function createRuntime(): AppRuntime {
         })),
         updateUser: vi.fn(),
       },
+      systemsAccess: {
+        listSystems: vi.fn(async()=>({items:[]})),
+        manageSystems: vi.fn(async()=>({items:[]})),
+        openSystem: vi.fn(),
+        getSystemWorkspace: vi.fn(),
+        updateSystem: vi.fn(),
+        getAccessMatrix: vi.fn(async()=>({roles:[{name:"manager",permissions:[],scope:"SELF",editable:true,revision:1}],permissions:[]})),
+        updateRole: vi.fn(),
+      },
     },
   } as unknown as AppRuntime;
 }
@@ -179,8 +189,16 @@ describe("React app shell", () => {
       "reminders",
       "hermes",
       "office",
+      "systems",
+      "access",
       "inbox",
       "messages",
+      "services",
+      "projects",
+      "calendar",
+      "library",
+      "assistant",
+      "insights",
     ]);
     expect(appRoutes.every((route) => route.statuses.includes("error"))).toBe(
       true,
@@ -246,6 +264,71 @@ describe("React app shell", () => {
       await screen.findByRole("heading", { name: "组织架构" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
+  });
+
+  it("keeps the systems route on the connected React workbench path", () => {
+    render(<App pathname="/systems" runtime={createRuntime()} />);
+    expect(screen.getByLabelText("legacy workspace host")).toHaveAttribute(
+      "data-route",
+      "systems",
+    );
+    expect(isReactOwnedRoute("/systems")).toBe(true);
+  });
+
+  it("routes an org_admin deep link through the React workbench as a read-only viewer", async () => {
+    const runtime = createRuntime();
+    runtime.services.office = {
+      organizations: vi.fn(async () => ({ items: [] })),
+    } as unknown as OfficeService;
+    const orgAdminUser = {
+      role: "org_admin",
+      username: "org-admin",
+      organization_id: 7,
+      membership_id: 12,
+      member_type: "internal",
+      permissions: [
+        "office:apply",
+        "org:read",
+        "roles:read",
+        "systems:read",
+        "systems:access",
+      ],
+    };
+    const orgAdminState = {
+      organizationId: 7,
+      session: null,
+      status: "authenticated" as const,
+      user: orgAdminUser as never,
+    };
+    runtime.auth.store = {
+      ...runtime.auth.store,
+      getState: () => orgAdminState,
+    };
+    render(<App pathname="/access" runtime={runtime}/>);
+    expect(await screen.findByRole("heading",{name:"manager"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"保存角色权限"})).not.toBeInTheDocument();
+  });
+
+  it("shows the authenticated chat identity without granting office access", async () => {
+    const runtime = createRuntime();
+    runtime.services.office = {
+      organizations: vi.fn(async () => ({ items: [] })),
+    } as unknown as OfficeService;
+    const listSessions = vi.fn(async () => ({ items: [] }));
+    runtime.services.chat = { listSessions } as unknown as typeof runtime.services.chat;
+    const state = {
+      ...runtime.auth.store.getState(),
+      user: {
+        username: "only-chat", role: "user", membership_id: 7,
+        organization_id: 7, member_type: "internal", permissions: ["chat:use"],
+      } as never,
+    };
+    runtime.auth.store = { ...runtime.auth.store, getState: () => state };
+    render(<App pathname="/chat" runtime={runtime} />);
+    expect(screen.getByText("only-chat")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "会话" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "待办中心" })).toBeNull();
+    await waitFor(() => expect(listSessions).toHaveBeenCalledOnce());
   });
 
   it("renders the users route as a React page", async () => {
