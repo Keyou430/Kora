@@ -28,7 +28,7 @@ def invalid(reason):
 
 
 def eligible(org, permission=OFFICE_APPLY):
-    return (
+    query = (
         select(M.id)
         .join(User, User.id == M.user_id)
         .where(
@@ -41,6 +41,10 @@ def eligible(org, permission=OFFICE_APPLY):
         )
         .distinct()
     )
+    # 审批人必须同时能打开待办与原单，撤销办公访问后应进入异常改派队列。
+    if permission == "office:review":
+        query = query.where(membership_permission(OFFICE_APPLY))
+    return query
 
 
 async def unit_of(db, org, member):

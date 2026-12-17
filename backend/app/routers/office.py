@@ -108,7 +108,7 @@ async def listing(
     return {"items": await requests.views(db, ctx, rows), "total": total}
 
 
-Review = Annotated[OrganizationContext, Depends(require_permission("office:review"))]
+Review = Annotated[OrganizationContext, Depends(require_permission("office:apply", "office:review"))]
 Admin = Annotated[OrganizationContext, Depends(require_permission("office:reassign"))]
 
 
