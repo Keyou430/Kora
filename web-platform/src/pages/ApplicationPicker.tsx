@@ -24,7 +24,7 @@ export function TemplateList() {
         <input type="search" value={query} aria-label="搜索申请类型" placeholder="搜索申请名称或分类"
           onChange={event => setQuery(event.target.value)}/>
       </label>
-      {!matches.length && <p role="status">没有匹配的申请，请更换关键词。</p>}
+      {!matches.length && <output>没有匹配的申请，请更换关键词。</output>}
       {groups.map(group => {
         const items = matches.filter(key => categories[key] === group);
         return items.length > 0 && (
@@ -40,6 +40,6 @@ export function TemplateList() {
   );
 }
 
-export function ApplicationPicker({ onDismiss }: { onDismiss: () => void }) {
+export function ApplicationPicker({ onDismiss }: Readonly<{ onDismiss: () => void }>) {
   return <OfficeDialog title="发起申请" onDismiss={onDismiss}><TemplateList/></OfficeDialog>;
 }

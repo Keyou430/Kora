@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { OfficeIcon } from "./OfficeIcon";
 
-export function OfficeDialog({ title, children, onDismiss, drawer = false }: {
+export function OfficeDialog({ title, children, onDismiss, drawer = false }: Readonly<{
   title: string;
   children: ReactNode;
   onDismiss: () => void;
   drawer?: boolean;
-}) {
+}>) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;

@@ -135,7 +135,8 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
       <div className="hx-nav-group" key={label} data-main={label === groups[0].label}>
         <span className="hx-nav-heading">{label}</span>
         {links.map(({ id, label: text, path }) => {
-          const name = id === "portal" ? "工作台" : id === "organization" ? "组织管理" : text;
+          const routeLabel = id === "organization" ? "组织管理" : text;
+          const name = id === "portal" ? "工作台" : routeLabel;
           return (
             <a href={path} key={id} title={name} aria-label={name} aria-current={route === id ? "page" : undefined}>
               <OfficeIcon id={id}/><span className="hx-nav-text">{name}</span>

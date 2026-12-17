@@ -117,7 +117,11 @@ function Form({ service, original, initialReason }: { service: OfficeService; or
   );
 }
 
-export function RequestDetail({ service, requestId, onDecided }: { service: OfficeService; requestId: number; onDecided?: (message: string) => void }) {
+const decisionMessages: Record<string, string> = {
+  approve: "已提交通过意见", reject: "已驳回", back: "已退回",
+};
+
+export function RequestDetail({ service, requestId, onDecided }: Readonly<{ service: OfficeService; requestId: number; onDecided?: (message: string) => void }>) {
   const {
     value: r,
     error,
@@ -140,7 +144,7 @@ export function RequestDetail({ service, requestId, onDecided }: { service: Offi
     void cmd.run(async () => {
       await service.decide(r, action, comment);
       note("");
-      if (onDecided) onDecided(action === "reject" ? "已驳回" : action === "back" ? "已退回" : "已提交通过意见");
+      if (onDecided) onDecided(decisionMessages[action]);
       else reload();
     }, reload);
   }
@@ -225,28 +229,28 @@ export function RequestDetail({ service, requestId, onDecided }: { service: Offi
 }
 function History({ service }: { service: OfficeService }) {
   const initial = new URLSearchParams(location.search).get("scope");
-  const [scope, select] = useState(initial === "handled" || initial === "new" ? initial : "mine");
+  const [scope, setScope] = useState(initial === "handled" || initial === "new" ? initial : "mine");
   return (
     <section className="hx-card">
       <div className="hx-title">
         <h2>办事大厅</h2>
         <a href="/services">业务台账 ›</a>
       </div>
-      <div className="hx-switch" role="group" aria-label="办事视图">
+      <fieldset className="hx-switch" aria-label="办事视图">
         {Object.entries({ new: "发起申请", mine: "我发起的", handled: "已办理" }).map(([key, title]) =>
           <button key={key} aria-pressed={scope === key} onClick={() => {
-            select(key);
+            setScope(key);
             history.replaceState(history.state, "", "/office?scope=" + key);
           }}>{title}</button>
         )}
-      </div>
+      </fieldset>
       {scope === "new" ? <TemplateList/> : <RequestHistory key={scope} service={service} scope={scope}/>}
     </section>
   );
 }
 
-function RequestHistory({ service, scope }: { service: OfficeService; scope: string }) {
-  const [offset, page] = useState(0);
+function RequestHistory({ service, scope }: Readonly<{ service: OfficeService; scope: string }>) {
+  const [offset, setOffset] = useState(0);
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.requests(scope, offset), [service, scope, offset]),
   );
@@ -263,7 +267,7 @@ function RequestHistory({ service, scope }: { service: OfficeService; scope: str
           <span className="hx-tag" data-status={r.status}>{states[r.status]}</span>
         </div>
       ))}
-      <Pager offset={offset} total={value.total} change={page} />
+      <Pager offset={offset} total={value.total} change={setOffset} />
     </>
   );
 }

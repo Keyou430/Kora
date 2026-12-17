@@ -32,6 +32,6 @@ const paths: Record<string, string> = {
   organization:"M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"
 };
 
-export function OfficeIcon({ id }: { id: string }) {
+export function OfficeIcon({ id }: Readonly<{ id: string }>) {
   return <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>
 }

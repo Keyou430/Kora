@@ -58,7 +58,7 @@ export function InboxPage({
             ))}
           </select>
       </div>}
-      {notice && <p className="hx-success" role="status">{notice}</p>}
+      {notice && <output className="hx-success">{notice}</output>}
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {!value ? (
         <Feedback error={error} reload={reload} />

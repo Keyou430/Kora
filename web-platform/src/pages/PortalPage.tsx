@@ -44,7 +44,7 @@ type PortalLink = {
 
 type PortalViewModel = {
   activities: string[];
-  announcements: string[];
+  announcements: PortalLink[];
   collaborators: string[];
   companyName: string;
   currentUserName: string;
@@ -79,10 +79,8 @@ function mapPortal(data: EnterprisePortalResponse): PortalViewModel {
       .slice(0, 5)
       .map((announcement, index) => {
         const item = asObject(announcement);
-        return readString(
-          item.title,
-          readString(item.name, `公告 ${index + 1}`),
-        );
+        const title = readString(item.title, readString(item.name, `公告 ${index + 1}`));
+        return { id: String(item.id ?? title), title };
       }),
     collaborators: readArray(data.collaborators)
       .slice(0, 5)
@@ -137,12 +135,12 @@ const shortcuts = [
 ];
 const views = { inbox: "待我处理", mine: "我发起的", handled: "已办理" };
 
-function PilotHome({ office, service, showSystemsLink, showAccessLink }: {
+function PilotHome({ office, service, showSystemsLink, showAccessLink }: Readonly<{
   office: OfficeService;
   service: EnterpriseService;
   showSystemsLink?: boolean;
   showAccessLink?: boolean;
-}) {
+}>) {
   const { value, error, reload } = useOfficeQuery(useCallback(async () => mapPortal(await service.getPortal()), [service]));
   const [view, setView] = useState<keyof typeof views>("inbox");
   const [creating, setCreating] = useState(false);
@@ -164,11 +162,11 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: {
       {creating && <ApplicationPicker onDismiss={() => setCreating(false)}/>}
       <div className="hx-columns">
         <section className="hx-card hx-queue" aria-label="个人事项">
-          <div className="hx-switch" role="group" aria-label="事项视图">
+          <fieldset className="hx-switch" aria-label="事项视图">
             {(Object.keys(views) as (keyof typeof views)[]).map(key =>
               <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{views[key]}</button>
             )}
-          </div>
+          </fieldset>
           {view === "inbox"
             ? <InboxPage service={office} compact/>
             : <Progress key={view} service={office} scope={view}/>}
@@ -184,9 +182,7 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: {
           </section>
           <section className="hx-card hx-announcements">
             <h2><OfficeIcon id="notice"/>企业公告</h2>
-            {!value ? <Feedback error={error} reload={reload}/> : value.announcements.length
-              ? <ul>{value.announcements.map((item, index) => <li key={index}>{item}</li>)}</ul>
-              : <p>暂无公告</p>}
+            {value ? <Announcements items={value.announcements}/> : <Feedback error={error} reload={reload}/>}
           </section>
           {(showSystemsLink || showAccessLink) && (
             <section className="hx-admin-links" aria-label="组织管理快捷入口">
@@ -198,6 +194,11 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: {
       </div>
     </div>
   );
+}
+
+function Announcements({ items }: Readonly<{ items: PortalLink[] }>) {
+  if (!items.length) return <p>暂无公告</p>;
+  return <ul>{items.map(item => <li key={item.id}>{item.title}</li>)}</ul>;
 }
 
 function LegacyPortal({
@@ -346,15 +347,7 @@ function LegacyPortal({
 
           <section aria-label="门户公告">
             <h2>公告</h2>
-            {viewModel.announcements.length ? (
-              <ul>
-                {viewModel.announcements.map((announcement) => (
-                  <li key={announcement}>{announcement}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>暂无公告</p>
-            )}
+            <Announcements items={viewModel.announcements}/>
           </section>
 
           <section aria-label="门户待办">
