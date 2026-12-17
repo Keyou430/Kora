@@ -101,6 +101,28 @@ function createService(
 }
 
 describe("SystemsAccessPage", () => {
+  it("shows the authorized total, links only readable requests and clears them on organization change", async () => {
+    const row = { id: 7, number: "HX-7", stage: "draft", kind: "leave", submitted_at: null,
+      can_view: true, related_id: null };
+    const data = { work_items: [], projects: [], knowledge: [] };
+    const service = createService({
+      getSystemWorkspace: vi.fn().mockResolvedValueOnce({
+        ...data, office_requests: { total: 9, items: [row, { ...row, id: 8, number: "HX-8", can_view: false }] },
+      }).mockResolvedValue({ ...data, office_requests: { total: 0, items: [] } }),
+    });
+    window.history.replaceState({}, "", "/systems?code=docs");
+    const page = (org: number) => <SystemsAccessPage service={service} organizationId={org} role="user" section="systems" />;
+    const { rerender } = render(page(1));
+    expect(await screen.findByText("HX-7")).toBeInTheDocument();
+    expect(screen.getByText("HX-8")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /业务单据.*9/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看详情" })).toHaveAttribute("href", "/office?requestId=7");
+    rerender(page(2));
+    expect(screen.queryByText("HX-7")).toBeNull();
+    expect(await screen.findByText("当前条件下没有可见单据。")).toBeInTheDocument();
+    window.history.replaceState({}, "", "/systems");
+  });
+
   it("loads organization systems and reports an empty list", async () => {
     const service = createService({
       listSystems: vi.fn(async () => ({ items: [] })),

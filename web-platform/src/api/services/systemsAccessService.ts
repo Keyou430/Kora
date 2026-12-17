@@ -1,4 +1,5 @@
 import type { ApiClient } from "../client";
+import type { CenterRow } from "./officeService";
 
 export type SystemItem = {
   code: string;
@@ -32,6 +33,7 @@ export type ConnectorStatus = { version: number; count: number };
 
 export type SystemWorkspace = {
   system?: SystemItem;
+  office_requests?: { total: number; items: CenterRow[] };
   records?: { external_id: string; title: string; status: string }[];
   work_items: {
     id: number | string;

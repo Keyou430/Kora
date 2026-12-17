@@ -8,6 +8,7 @@ import type {
 } from "../api/services/systemsAccessService";
 import { errorStatus } from "./pageUtils";
 import { ConnectorPanel } from "./ConnectorPanel";
+import { CenterRows } from "./BusinessCenter";
 import "./SystemsAccessPage.css";
 
 type Props = {
@@ -352,6 +353,7 @@ function WorkspacePanel({
   query: string;
   onQueryChange: (value: string) => void;
 }>) {
+  const office = workspace.data.office_requests;
   const records = (workspace.data.records ?? []).map((item) => ({
     key: item.external_id,
     title: item.title,
@@ -398,6 +400,12 @@ function WorkspacePanel({
             </a>
           ))}
         </nav>
+      )}
+      {office && (
+        <section className="systems-workspace-list" aria-label="业务单据">
+          <h3>业务单据 · {office.total} <small>含本人草稿，最多显示最近 5 条</small></h3>
+          <CenterRows rows={office.items} />
+        </section>
       )}
       <label className="systems-workspace-search">
         <span>筛选聚合内容</span>

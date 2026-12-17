@@ -99,8 +99,11 @@ async def scoped_query(db, ctx, filters):
     return stmt
 
 
-async def page(db, ctx, filters, *, export=False):
+async def page(db, ctx, filters, *, export=False, kinds: tuple[str, ...] | None = None):
     stmt = await scoped_query(db, ctx, filters)
+    # 领域白名单只收窄原有授权范围。空白名单必须返回空集合，计数与预览共用条件。
+    if kinds is not None:
+        stmt = stmt.where(Request.kind.in_(kinds))
     total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
     if export and total > 5000:
         raise HTTPException(422, "导出上限为 5000 条，请先缩小筛选范围")

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.data_scope import member_filter
 from app.auth.dependencies import OrganizationContext, has_permission
 from app.models.access import SystemSetting
+from app.services import office_center
 from app.services.system_connector import visible_records
 from app.models import KnowledgeEntry, Project, WorkItem
 from app.services.knowledge_authorization import (
@@ -24,6 +25,13 @@ PEOPLE = "人力组织类"
 BUSINESS = "经营业务类"
 SUPPORT = "财资后勤 & 支撑类"
 UNKNOWN_SYSTEM = "System not found"
+
+OFFICE_KINDS = {
+    "oa": ("leave", "attendance", "general", "seal"),
+    "supervision": ("supervision",),
+    "hr": ("onboard", "regularize", "transfer", "offboard", "certificate"),
+    "finance": ("expense",),
+}
 
 # 每个领域在授权数据中检索，并提供对应的原生办理页。目标来自固定的内部路由。
 ACTIONS = {
@@ -148,7 +156,7 @@ async def read_workspace(db: AsyncSession, context: OrganizationContext, code: s
             *(column.ilike(f"%{term}%") for column in columns for term in terms)
         )
 
-    result: dict[str, list[dict]] = {
+    result: dict = {
         "work_items": [], "projects": [], "knowledge": [], "people": []
     }
     membership = context.membership
@@ -212,4 +220,9 @@ async def read_workspace(db: AsyncSession, context: OrganizationContext, code: s
             for row in entries.all()
         ]
     result["records"] = await visible_records(db, context, code)
+    # 与业务中心的内部成员和办公权限要求一致，不向无权用户暴露计数。
+    if code in OFFICE_KINDS and context.member_type == "internal" and has_permission(membership, OFFICE_APPLY):
+        result["office_requests"] = await office_center.page(
+            db, context, office_center.CenterQuery(limit=5), kinds=OFFICE_KINDS[code]
+        )
     return {"system": item, **result}

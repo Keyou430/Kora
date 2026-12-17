@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.models import AuditEvent, ChatSession, OrganizationMembership, Project
+from app.models import AuditEvent, ChatSession, OfficeRequest, OrganizationMembership, Project
 
 SYNC = "/api/systems/crm/connector"
 WORKSPACE = "/api/systems/crm/workspace"
@@ -47,6 +47,49 @@ async def revoke(client, team, *codes):
         "permissions": permissions, "revision": user["revision"], "scope": "SELF",
     })
     assert response.status_code == 200, response.text
+
+
+async def test_native_counts_match_center_and_ignore_unrelated_records(team, client):
+    path = await session_path(team) + "/messages"
+    headers = team.headers[0]
+    groups = {
+        "oa": ["general", "attendance", "leave", "seal"],
+        "hr": ["onboard", "regularize", "transfer", "offboard", "certificate"],
+        "finance": ["expense"] * 6,
+        "supervision": ["supervision"],
+    }
+    async with team.db() as db:
+        for i, kind in enumerate([*sum(groups.values(), []), "purchase", "candidate"]):
+            db.add(OfficeRequest(organization_id=team.org, applicant_id=team.ids[0],
+                                 kind=kind, number=f"TEST-{i}"))
+        db.add(Project(organization_id=team.org, owner_user_id=team.users[0],
+                       name="费用报销", visibility="private"))
+        await db.commit()
+    center = (await team.api(0, "/center"))["items"]
+    for code, kinds in groups.items():
+        response = await client.get(f"/api/systems/{code}/workspace", headers=headers)
+        block = response.json()["office_requests"]
+        expected = [row for row in center if row["kind"] in kinds]
+        assert block["items"] == expected[:5]
+        assert block["total"] == len(expected) == len(kinds)
+        reply = await client.post(path, headers=headers, json={"content": f"/工作台 {code}"})
+        assert f"业务单据 {len(kinds)}" in reply.text
+        assert "TEST-" not in reply.text
+    assert "office_requests" not in (await client.get(WORKSPACE, headers=headers)).json()
+
+
+async def test_native_counts_recheck_office_and_system_permissions(team, client):
+    path = await session_path(team) + "/messages"
+    headers = team.headers[0]
+    prompt = {"content": "/工作台 hr"}
+    url = "/api/systems/hr/workspace"
+    assert "业务单据 0" in (await client.post(path, headers=headers, json=prompt)).text
+    await revoke(client, team, "office:apply")
+    assert "office_requests" not in (await client.get(url, headers=headers)).json()
+    assert "业务单据" not in (await client.post(path, headers=headers, json=prompt)).text
+    await client.put("/api/systems/hr", headers=team.headers[4], json={"enabled": False})
+    assert (await client.get(url, headers=headers)).status_code == 403
+    assert (await client.post(path, headers=headers, json=prompt)).status_code == 403
 
 
 @pytest.mark.asyncio

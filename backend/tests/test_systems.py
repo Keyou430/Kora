@@ -4,8 +4,60 @@ import pytest
 from sqlalchemy import select
 
 from app.database import SessionLocal
-from app.models import OrganizationMembership, User, WorkItem
+from app.models import OfficeRequest, OrganizationMembership, Role, User, WorkItem
 from app.models.access import SystemSetting
+
+
+async def test_office_workspace_summary_and_detail_boundaries(client, team):
+    row = await team.submit()
+    path = "/api/systems/oa/workspace"
+    async with team.db() as db:
+        member = await db.get(OrganizationMembership, team.ids[2])
+        member.role_id = await db.scalar(select(Role.id).filter_by(name="org_admin"))
+        await db.commit()
+    for index in (0, 1, 2, 3, 4):
+        response = await client.get(path, headers=team.headers[index])
+        block = response.json()["office_requests"]
+        assert block == await team.api(index, "/center")
+        assert block["total"] == (0 if index == 3 else 1)
+        assert row["reason"] not in response.text
+        if block["items"]:
+            assert block["items"][0]["can_view"] == (index in (0, 1))
+        if index >= 2:
+            await team.api(index, f"/requests/{row['id']}", expect=404)
+    assert (await client.get(path, headers=team.headers[5])).status_code == 403
+    switch = await client.post("/api/auth/switch-organization", headers=team.headers[0],
+                               json={"organization_id": team.other})
+    other = {"Authorization": "Bearer " + switch.json()["access_token"]}
+    assert (await client.get(path, headers=other)).json()["office_requests"]["total"] == 0
+
+
+async def test_office_workspace_uses_live_supervision_stage(client, team):
+    from test_personnel_supervision import approved, complete
+
+    path = await approved(team, "supervision", title="跟进整改", deadline="2099-05-01")
+    for stage in ("executing", "completed"):
+        response = await client.get("/api/systems/supervision/workspace", headers=team.headers[0])
+        block = response.json()["office_requests"]
+        assert block == await team.api(0, "/center?kind=supervision")
+        assert block["items"][0]["stage"] == stage
+        if stage == "executing":
+            await complete(team, 2, path)
+            await complete(team, 0, path)
+
+
+async def test_office_workspace_preview_counts_before_limit(client, team):
+    path = "/api/systems/finance/workspace"
+    for count in (0, 5, 6):
+        async with team.db() as db:
+            for i in range(5 if count == 5 else min(count, 1)):
+                db.add(OfficeRequest(organization_id=team.org, applicant_id=team.ids[0],
+                                     kind="expense", number=f"R{count}-{i}"))
+            await db.commit()
+        block = (await client.get(path, headers=team.headers[0])).json()["office_requests"]
+        assert block == await team.api(0, "/center?kind=expense&limit=5")
+        assert block["total"] == count
+        assert len(block["items"]) == min(count, 5)
 
 
 @pytest.mark.asyncio

@@ -85,8 +85,10 @@ async def workspace_summary(db: AsyncSession, ctx: OrganizationContext, session_
         raise
     await audit_decision(db, ctx, WORKSPACE, session_id, True)
     await db.commit()
+    office = result.get("office_requests")
+    count = f"业务单据 {office['total']}（含本人草稿）。" if office is not None else ""
     return (
-        f"{result['system']['name']} · 当前可见的工作台记录："
+        f"{result['system']['name']} · {count}当前展示的记录包括"
         f"工作项 {len(result['work_items'])}，项目 {len(result['projects'])}，"
         f"知识条目 {len(result['knowledge'])}，同步记录 {len(result['records'])}。"
     )
