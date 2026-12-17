@@ -1,0 +1,52 @@
+{
+  "processes": 5,
+  "pool": 15,
+  "failures": {},
+  "seconds": 6.866,
+  "connections_peak": 15,
+  "requests": 1150,
+  "completed_runs": {
+    "candidate": 25,
+    "care": 25,
+    "onboard": 25,
+    "purchase": 25,
+    "training": 25,
+    "vacancy": 25
+  },
+  "p95_ms": {
+    "hold": 173.17,
+    "queue": 743.32,
+    "request": 816.64,
+    "loop_lag": 11.23
+  },
+  "concurrency": 100,
+  "requested_per_kind": 25,
+  "business": {
+    "vacancy": {
+      "completed": 25,
+      "errors": 0,
+      "p95_ms": 3115.77
+    },
+    "candidate": {
+      "completed": 25,
+      "errors": 0,
+      "p95_ms": 6658.91
+    },
+    "training": {
+      "completed": 25,
+      "errors": 0,
+      "p95_ms": 5340.54
+    },
+    "care": {
+      "completed": 25,
+      "errors": 0,
+      "p95_ms": 4409.31
+    },
+    "purchase": {
+      "completed": 25,
+      "errors": 0,
+      "p95_ms": 5984.47
+    }
+  },
+  "unsettled_active_tasks": 0
+}

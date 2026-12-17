@@ -1,0 +1,18 @@
+onboard HX20261217-22d8d00bd830 HX20261217-534f8e84ad6e duplicate 409
+stock HX20261217-97df4c4bab8d 8 -> 6 + 2
+1440 HX20261217-a2b98caf8ace 已通过
+1440 oa 1 HX20261217-a2b98caf8ace Web / Agent / center OK
+1440 hr 2 HX20261217-64b932d561df Web / Agent / center OK
+1440 finance 6 HX20261217-0c630816b375 Web / Agent / center OK
+1440 supervision 1 HX20261217-31111ebb6366 Web / Agent / center OK
+768 HX20261217-95882d559b9d 已驳回
+768 oa 2 HX20261217-95882d559b9d Web / Agent / center OK
+768 hr 2 HX20261217-64b932d561df Web / Agent / center OK
+768 finance 6 HX20261217-0c630816b375 Web / Agent / center OK
+768 supervision 1 HX20261217-31111ebb6366 Web / Agent / center OK
+390 HX20261217-109ff37d1c0f 已通过
+390 oa 3 HX20261217-109ff37d1c0f Web / Agent / center OK
+390 hr 2 HX20261217-64b932d561df Web / Agent / center OK
+390 finance 6 HX20261217-0c630816b375 Web / Agent / center OK
+390 supervision 1 HX20261217-31111ebb6366 Web / Agent / center OK
+errors [] API errors []

@@ -1,0 +1,98 @@
+{
+  "projectVersion": "eb0927a",
+  "metrics": [
+    {
+      "metric": "coverage",
+      "value": "59.7",
+      "bestValue": false
+    },
+    {
+      "metric": "alert_status",
+      "value": "OK"
+    },
+    {
+      "metric": "bugs",
+      "value": "0",
+      "bestValue": true
+    },
+    {
+      "metric": "duplicated_lines_density",
+      "value": "2.2",
+      "bestValue": false
+    },
+    {
+      "metric": "new_violations",
+      "period": {
+        "index": 1,
+        "value": "0",
+        "bestValue": true
+      }
+    },
+    {
+      "metric": "new_coverage",
+      "period": {
+        "index": 1,
+        "value": "83.8",
+        "bestValue": false
+      }
+    },
+    {
+      "metric": "violations",
+      "value": "21",
+      "bestValue": false
+    },
+    {
+      "metric": "vulnerabilities",
+      "value": "5",
+      "bestValue": false
+    },
+    {
+      "metric": "security_hotspots",
+      "value": "0",
+      "bestValue": true
+    },
+    {
+      "metric": "new_duplicated_lines_density",
+      "period": {
+        "index": 1,
+        "value": "0.01473",
+        "bestValue": false
+      }
+    }
+  ],
+  "revision": "3a005e80a0190b6902ec321e0373b85ba2a5840e",
+  "key": "c13bdfa7-d3e5-4972-af48-e19e500d153a",
+  "project": "kora-local",
+  "gate": {
+    "status": "OK",
+    "conditions": [
+      {
+        "status": "OK",
+        "metricKey": "new_coverage",
+        "comparator": "LT",
+        "errorThreshold": "80",
+        "actualValue": "83.8"
+      },
+      {
+        "status": "OK",
+        "metricKey": "new_duplicated_lines_density",
+        "comparator": "GT",
+        "errorThreshold": "3",
+        "actualValue": "0.01473"
+      },
+      {
+        "status": "OK",
+        "metricKey": "new_violations",
+        "comparator": "GT",
+        "errorThreshold": "0",
+        "actualValue": "0"
+      }
+    ],
+    "ignoredConditions": false,
+    "period": {
+      "mode": "PREVIOUS_VERSION",
+      "date": "2026-12-14T23:10:17+08:00"
+    },
+    "caycStatus": "compliant"
+  }
+}
