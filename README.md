@@ -2,6 +2,16 @@
 
 Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理督办、人事入转调离、请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径保留上游入口。
 
+## 产品演示
+
+[![衡序产品演示节选，展示制度问答、库存调拨和并行会签。点击下载完整视频。](promo-video/docs/kora-preview.gif)](https://github.com/Keyou430/Kora/releases/download/promo-m4/product-intro-m4.mp4)
+
+**[下载完整视频 · 03:12 · 1080p · MP4 · 88.6 MB](https://github.com/Keyou430/Kora/releases/download/promo-m4/product-intro-m4.mp4)**　·　[章节导览](https://github.com/Keyou430/Kora/releases/tag/promo-m4)　·　[逐幕功能核查](promo-video/docs/M4真实性修正记录.md)
+
+跟随一次展会筹备，看团队如何交接图纸、查阅制度、调拨物料，并跟进超时审批。全片共 24 幕，采用静音演示和示例数据。实际可用功能取决于组织权限、流程模板和模型配置。
+
+## 部署与验收
+
 - [V1.0 本地候选版里程碑计划与验收标准](docs/superpowers/plans/2026-12-17-kora-v1-milestones.md)
 - [M3 本地候选版验收通过 · 3a005e8 · 测试、截图、双 Sonar 与压测证据](docs/验收/Kora-V1-RC.md)
 - [M1 办公流程与权限修复](docs/验收/Kora-V1-M1.md) · [M2 四个子系统的业务单据与 Agent 对账](docs/验收/Kora-V1-M2.md)

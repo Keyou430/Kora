@@ -1,0 +1,21 @@
+@import "tailwindcss" source(none);
+@source "./";
+* {box-sizing:border-box}
+.movie {font-family:var(--font);color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.36;-webkit-font-smoothing:antialiased}
+.movie b,.movie strong {font-weight:700}
+.panel {background:var(--paper);border:1.5px solid var(--line);border-radius:23px;box-shadow:0 4px 12px #193e8106}
+.panel.floating {box-shadow:0 34px 78px -24px #143b8c2d,0 9px 20px -8px #0d327513,0 0 0 7px #ffffff60}
+.muted {color:var(--muted)}
+.entry {border:2px solid #d9e1ef;border-radius:11px;background:white;height:62px;padding:0 17px;display:flex;gap:12px;align-items:center;font-size:24px;white-space:nowrap}
+.entry.active {border-color:var(--blue);box-shadow:0 0 0 5px #2458da14}
+.tiny {font-size:20px;color:var(--muted)}
+.flexrow {display:flex;align-items:center;gap:14px}
+.tag {display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;border-radius:9px;font-size:21px;font-weight:600;padding:6px 14px}
+.ui {font-size:25px;color:var(--ink)}
+.ui h2 {font-size:32px;font-weight:700;letter-spacing:-.8px}
+.ui h3 {font-size:26px;font-weight:650}
+.ui small {font-size:20px;color:var(--muted)}
+.ui hr {border:0;border-top:1.5px solid var(--line)}
+.ui p {margin:0}
+.ui .line {border-bottom:1.5px solid var(--line)}
+.ui .kpi {font-size:53px;letter-spacing:-1.6px;font-weight:650;line-height:1.1}

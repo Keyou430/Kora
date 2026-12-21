@@ -1,0 +1,35 @@
+{
+  "name": "hengxu-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "衡序 · 一起把事办成｜独立产品宣传片",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render MainVideo out/product-intro-m4.mp4",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/timeline.test.mjs",
+    "proof": "node tests/proof.mjs"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@remotion/transitions": "4.0.550",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "@remotion/tailwind-v4": "4.0.550",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.2.0",
+    "typescript": "5.9.3"
+  }
+}
