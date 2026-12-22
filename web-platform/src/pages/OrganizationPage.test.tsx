@@ -59,7 +59,7 @@ function createStructure(revision = 4) {
       {
         id: 1,
         parent_id: null,
-        name: "星纪年",
+        name: "衡序设计",
         code: "root",
         sort_order: 0,
         is_active: true,
@@ -270,4 +270,18 @@ it("入职时仅允许选择有可用职位的部门", async () => {
   await user.selectOptions(form.getByLabelText("部门"), "2");
   expect(form.getByLabelText("职位")).toHaveValue("8");
   expect(submit).toBeEnabled();
+});
+
+it("不将不可见的主管误报为未指定，空筛选可恢复", async () => {
+  const data = createStructure();
+  const service = createService({ getStructure: vi.fn().mockResolvedValue({
+    ...data, placements: data.placements.map(p => ({...p, manager_membership_id: 99})),
+  }) });
+  render(<OrganizationPage service={service} organizationId={7} cache={createCache()} />);
+  expect(await screen.findByText(/已配置，姓名不可见/)).toBeVisible();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("姓名或邮箱"), "no-match");
+  expect(screen.getByText("没有匹配的成员")).toBeVisible();
+  await user.click(screen.getByRole("button", {name: "清除筛选"}));
+  expect(screen.getByText(/已配置，姓名不可见/)).toBeVisible();
 });

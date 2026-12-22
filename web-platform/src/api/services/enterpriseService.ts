@@ -1,10 +1,5 @@
 import type { ApiClient } from "../client";
 import { appendQuery, type QueryValue } from "./serviceUtils";
-import {
-  mapEnterprisePortalToLegacyBootstrap,
-  type LegacyPortalBootstrap,
-} from "./enterprisePortalMapper";
-import type { DashboardDataResponse } from "./dashboardService";
 
 export type EnterprisePortalResponse = {
   activities: unknown[];
@@ -36,9 +31,6 @@ export type EnterpriseService = {
   createPublishedAnnouncement(
     request: AnnouncementCreate,
   ): Promise<AnnouncementResponse>;
-  getLegacyBootstrap(
-    dashboard?: DashboardDataResponse,
-  ): Promise<LegacyPortalBootstrap>;
   getPortal(): Promise<EnterprisePortalResponse>;
   listAnnouncements(
     query?: AnnouncementListQuery,
@@ -81,9 +73,6 @@ export function createEnterpriseService(client: ApiClient): EnterpriseService {
         `/enterprise/announcements/${draft.id}/publish`,
         { method: "POST" },
       );
-    },
-    async getLegacyBootstrap(dashboard) {
-      return mapEnterprisePortalToLegacyBootstrap(await getPortal(), dashboard);
     },
     getPortal,
     listAnnouncements(query) {

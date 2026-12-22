@@ -28,7 +28,15 @@ type WorkspaceItem = {
 
 export function SystemsAccessPage(props: Readonly<Props>) {
   // 切换组织立即销毁旧工作台与待提交快照，避免旧请求回写其他组织的页面。
-  return <OrganizationWorkspace key={props.organizationId} {...props} />;
+  // 浏览器前进、后退时重新加载地址对应的授权数据，并隔离切换前尚未返回的请求。
+  const [navigation, setNavigation] = useState(0);
+  useEffect(() => {
+    if (props.section !== "systems") return;
+    const restore = () => setNavigation((value) => value + 1);
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [props.section]);
+  return <OrganizationWorkspace key={props.organizationId + ":" + navigation} {...props} />;
 }
 
 function OrganizationWorkspace({
@@ -108,14 +116,17 @@ function OrganizationWorkspace({
   }, [load]);
 
   async function openSystem(item: SystemItem) {
+    const startPath = window.location.href;
     setBusy(item.code);
     setError("");
-    setWorkspace(null);
     setWorkspaceQuery("");
     try {
       const opened = await service.openSystem(item.code);
-      window.history.replaceState({}, "", opened.path);
       const data = await service.getSystemWorkspace(item.code);
+      if (window.location.href !== startPath) return;
+      if (opened.path !== window.location.pathname + window.location.search) {
+        window.history.pushState({}, "", opened.path);
+      }
       setWorkspace({ name: item.name, code: item.code, data });
       window.requestAnimationFrame(() =>
         document.querySelector(".systems-workspace")?.scrollIntoView?.({ block: "start" }),

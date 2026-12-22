@@ -1,10 +1,6 @@
 import {createOfficeService,type OfficeService} from "../api/services/officeService";
 import { createAuthRuntime, type AuthRuntime } from "../features/auth/authRuntime";
 import {
-  createContractAuthBridge,
-  type ContractAuthBridge,
-} from "../auth/contractAuthBridge";
-import {
   createChatService,
   type ChatService,
 } from "../api/services/chatService";
@@ -107,13 +103,11 @@ export type AppRuntime = {
 
 export type AppRuntimeGlobal = {
   __agentRuntime?: AppRuntime;
-  __contractAuth?: ContractAuthBridge;
 };
 
 declare global {
   interface Window {
     __agentRuntime?: AppRuntime;
-    __contractAuth?: ContractAuthBridge;
   }
 }
 
@@ -129,16 +123,6 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
         refresh: () => auth.refreshSession(),
         clearSession: () => {
           void auth.store.logout();
-          // Mirror the client-side bridge so the legacy layer also drops its
-          // in-memory token when streaming auth expires.
-          if (
-            typeof window !== "undefined" &&
-            typeof window.dispatchEvent === "function"
-          ) {
-            window.dispatchEvent(
-              new CustomEvent("agent-platform:session-cleared"),
-            );
-          }
         },
       }),
       audit: createAuditService(auth.client),
@@ -171,6 +155,5 @@ export function installAppRuntime(
 ): AppRuntime {
   const runtime = createAppRuntime(options);
   target.__agentRuntime = runtime;
-  target.__contractAuth = createContractAuthBridge(runtime.auth);
   return runtime;
 }

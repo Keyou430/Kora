@@ -186,3 +186,10 @@ describe("ChatPage", () => {
     expect(service.getMessages).not.toHaveBeenCalledWith("session-1");
   });
 });
+
+it("模拟环境明确标注回复来源，已选会话引导输入首条消息", async () => {
+  render(<ChatPage cache={cache()} organizationId={7} pipeline={pipeline()} service={chat()}
+    stream={stream()} capabilities={async () => ({model:false})} />);
+  expect(await screen.findByText(/当前使用模拟回复/)).toBeVisible();
+  expect(await screen.findByText(/发送第一条消息/)).toBeVisible();
+});

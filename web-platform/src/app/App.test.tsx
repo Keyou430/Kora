@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppRuntime } from "./appRuntime";
 import type { OfficeService } from "../api/services/officeService";
 import { App } from "./App";
-import { appRoutes, isReactOwnedRoute } from "./routes";
+import { appRoutes, resolveRoute } from "./routes";
 
 function createRuntime(): AppRuntime {
   return {
@@ -46,12 +46,11 @@ function createRuntime(): AppRuntime {
       },
       enterprise: {
         createAnnouncement: vi.fn(),
-        getLegacyBootstrap: vi.fn(),
         getPortal: vi.fn(async () => ({
           activities: [],
           announcements: [{ id: 2, title: "组织周会安排" }],
           collaborators: [],
-          company: { name: "星纪年" },
+          company: { name: "衡序设计" },
           currentUser: {},
           departments: [],
           people: [],
@@ -107,7 +106,7 @@ function createRuntime(): AppRuntime {
         getStructure: vi.fn(async () => ({
           organization_id: 7,
           revision: 4,
-          units: [{ id: 1, parent_id: null, name: "星纪年", code: "root" }],
+          units: [{ id: 1, parent_id: null, name: "衡序设计", code: "root" }],
           positions: [],
           placements: [],
           people: [],
@@ -176,17 +175,12 @@ describe("React app shell", () => {
   it("declares the approved route groups for the migration shell", () => {
     expect(appRoutes.map((route) => route.id)).toEqual([
       "portal",
-      "dashboard",
       "organization",
       "users",
       "invitations",
       "knowledge",
       "chat",
       "pipeline",
-      "work-items",
-      "memory",
-      "skills",
-      "reminders",
       "hermes",
       "office",
       "systems",
@@ -205,17 +199,13 @@ describe("React app shell", () => {
     );
   });
 
-  it("renders the legacy workspace inside the React route host", () => {
-    render(<App />);
-
-    expect(screen.getByRole("application")).toHaveAttribute(
-      "data-entry",
-      "react-route-shell",
-    );
-    expect(screen.getByLabelText("legacy workspace host")).toHaveAttribute(
-      "data-route",
-      "dashboard",
-    );
+  it("keeps previous entry URLs inside the current workspace", () => {
+    for (const url of ["/", "/index.html", "/dashboard", "/portal/"]) {
+      expect(resolveRoute(url)?.id).toBe("portal");
+    }
+    expect(resolveRoute("/work-items")?.id).toBe("projects");
+    expect(resolveRoute("/reminders")?.id).toBe("calendar");
+    expect(resolveRoute("/not-found")).toBeUndefined();
   });
 
   it("renders the invitations route as a React page", async () => {
@@ -224,27 +214,34 @@ describe("React app shell", () => {
     expect(
       await screen.findByRole("heading", { name: "邀请管理" }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
   });
 
-  it("keeps the dashboard route on the legacy cockpit", () => {
-    render(<App pathname="/" runtime={createRuntime()} />);
-
-    expect(screen.getByLabelText("legacy workspace host")).toHaveAttribute(
-      "data-route",
-      "dashboard",
-    );
-    expect(screen.queryByRole("heading", { name: "驾驶舱" })).not.toBeInTheDocument();
-    expect(isReactOwnedRoute("/")).toBe(false);
+  it.each(["/", "/portal", "/portal/"])("衡序工作台入口 %s", async (pathname) => {
+    const runtime = createRuntime();
+    runtime.services.office = {
+      organizations: vi.fn().mockResolvedValue({items: []}),
+      inbox: vi.fn().mockResolvedValue({items: [], total: 0}),
+      messages: vi.fn().mockResolvedValue({items: [], unread: 0}),
+    } as unknown as OfficeService;
+    const state = { ...runtime.auth.store.getState(), user: {
+      username: "employee", membership_id: 7, organization_id: 7, role: "user",
+      member_type: "internal", permissions: ["office:apply", "portal:read"],
+    } as never };
+    runtime.auth.store.getState = () => state;
+    render(<App pathname={pathname} runtime={runtime}/>);
+    expect(screen.getByRole("application", {name: "衡序"})).toHaveAttribute("data-active-route", "portal");
+    expect(await screen.findByRole("heading", {name: "工作台"})).toBeVisible();
+    expect(await screen.findByText("组织周会安排")).toBeVisible();
   });
 
-  it("renders the portal route as a React page", async () => {
+  it("offers a way back to the portal on unknown paths", () => {
+    render(<App pathname="/missing-page" runtime={createRuntime()} />);
+    expect(screen.getByRole("link", { name: "返回工作台" })).toHaveAttribute("href", "/portal");
+  });
+
+  it("办公服务缺失时禁止回退到备用门户", () => {
     render(<App pathname="/portal" runtime={createRuntime()} />);
-
-    expect(
-      await screen.findByRole("heading", { name: "企业门户" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("当前应用暂不可用");
   });
 
   it("renders the pipeline route as a React page", async () => {
@@ -253,8 +250,6 @@ describe("React app shell", () => {
     expect(
       await screen.findByRole("heading", { name: "Pipeline" }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
-    expect(isReactOwnedRoute("/pipeline")).toBe(true);
   });
 
   it("renders the organization route as a React page", async () => {
@@ -263,16 +258,11 @@ describe("React app shell", () => {
     expect(
       await screen.findByRole("heading", { name: "组织架构" }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
   });
 
-  it("keeps the systems route on the connected React workbench path", () => {
+  it("does not substitute a different workspace when a service is missing", () => {
     render(<App pathname="/systems" runtime={createRuntime()} />);
-    expect(screen.getByLabelText("legacy workspace host")).toHaveAttribute(
-      "data-route",
-      "systems",
-    );
-    expect(isReactOwnedRoute("/systems")).toBe(true);
+    expect(screen.getByRole("alert")).toHaveTextContent("当前应用暂不可用");
   });
 
   it("routes an org_admin deep link through the React workbench as a read-only viewer", async () => {
@@ -337,7 +327,6 @@ describe("React app shell", () => {
     expect(
       await screen.findByRole("heading", { name: "用户管理" }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
   });
 
   it("renders the AI service route as a React page", async () => {
@@ -346,15 +335,10 @@ describe("React app shell", () => {
     expect(
       await screen.findByRole("heading", { name: "AI 服务" }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("legacy workspace host")).not.toBeInTheDocument();
   });
 
-  it("keeps invitations on the legacy host when the runtime is unavailable", () => {
+  it("fails closed when the runtime is unavailable", () => {
     render(<App pathname="/invitations" />);
-
-    expect(screen.getByLabelText("legacy workspace host")).toHaveAttribute(
-      "data-route",
-      "invitations",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("工作台初始化失败");
   });
 });

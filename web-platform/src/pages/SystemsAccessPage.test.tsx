@@ -474,3 +474,16 @@ describe("SystemsAccessPage", () => {
     expect(service.getAccessMatrix).toHaveBeenCalledTimes(2);
   });
 });
+
+it("打开子系统新增历史记录，返回列表后清除工作区", async () => {
+  window.history.replaceState({}, "", "/systems");
+  const service = createService();
+  render(<SystemsAccessPage service={service} organizationId={7} role="user" section="systems" />);
+  const length = window.history.length;
+  await userEvent.click(await screen.findByRole("button", {name:"打开工作台"}));
+  await screen.findByText("采购方案");
+  expect(window.history.length).toBe(length + 1);
+  window.history.back();
+  await waitFor(() => expect(screen.queryByText("采购方案")).toBeNull());
+  expect(window.location.search).toBe("");
+});

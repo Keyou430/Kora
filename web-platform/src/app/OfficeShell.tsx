@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { AppRuntime } from "./appRuntime";
 import type { UserResponse } from "../api/services/authService";
 import { OfficePage } from "../pages/OfficePage";
@@ -31,8 +31,8 @@ const navigationGroups = [
   { label: "管理", ids: ["organization", "systems", "access"] },
 ];
 
-type Props = { runtime: AppRuntime; route: string; reviewId?: string };
-export function OfficeShell({ runtime, route, reviewId }: Props) {
+type Props = { runtime: AppRuntime; route: string; reviewId?: string; children?: ReactNode };
+export function OfficeShell({ runtime, route, reviewId, children }: Props) {
   const store = runtime.auth.store;
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const cmd = useCommand();
@@ -80,12 +80,17 @@ export function OfficeShell({ runtime, route, reviewId }: Props) {
       route={route}
       reviewId={reviewId}
       user={state.user}
-    />
+    >
+      {children}
+    </Workspace>
   );
 }
 
-function Workspace({ runtime, route, user, reviewId }: Props & { user: UserResponse }) {
+function Workspace({ runtime, route, user, reviewId, children }: Props & { user: UserResponse }) {
   const { auth, services } = runtime;
+  const capabilities = useCallback(
+    () => auth.client.request<{model: boolean}>("/api/office/capabilities"), [auth.client],
+  );
   const service = services.office;
   const org = user.organization_id;
   const [revision, bump] = useState(0);
@@ -115,7 +120,10 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
   ];
   const officeAllowed = user.member_type === "internal" && (user.permissions.includes("office:apply") || specialLinks.length > 0);
   // 会话只要求聊天授权，不为仅有聊天权限的成员加载办公搜索和待办。
-  const allowed = officeAllowed || (route === "chat" && user.permissions.includes("chat:use"));
+  // 二级页面保留独立授权。无办公权限的用户不能借深链接加载搜索、待办等数据。
+  const page = children ? appRoutes.find((item) => item.id === route) : undefined;
+  const pageAllowed = page?.permissions.every((permission) => user.permissions.includes(permission)) ?? false;
+  const allowed = pageAllowed || officeAllowed || (route === "chat" && user.permissions.includes("chat:use"));
   const canReassign = user.permissions.includes("office:reassign");
   const admin = user.permissions.includes("org:admin");
   const draftKey="kora:draft:"+org+":"+user.membership_id;
@@ -128,7 +136,7 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
       return r.permissions.every(permission => user.permissions.includes(permission));
     })),
   })).filter(group => group.links.length);
-  const canOpen = groups.some(group => group.links.some(link => link.id === route));
+  const canOpen = pageAllowed || groups.some(group => group.links.some(link => link.id === route));
   const hasMore = groups.length > 1;
   function navigation(sheet = false) {
     return groups.map(({ label, links }) => (
@@ -205,8 +213,14 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           </OfficeDialog>}
           <div className="hx-content">
           {!canOpen?<p role="alert">当前身份没有此应用的访问权限</p>:<>
+          {page && <>
+            <a href={route === "knowledge" ? "/library" : route === "pipeline" ? "/assistant" : "/portal"}>
+              {route === "knowledge" ? "返回知识文档" : route === "pipeline" ? "返回智能助手" : "返回工作台"}
+            </a>
+            {children}
+          </>}
           {route === "chat" && (
-            <ChatPage cache={auth.cache} organizationId={org} pipeline={services.pipeline}
+            <ChatPage capabilities={user.permissions.includes("office:apply") ? capabilities : undefined} cache={auth.cache} organizationId={org} pipeline={services.pipeline}
               service={services.chat} stream={services.chatStream} />
           )}
           {route === "assistant" && user.permissions.includes("office:apply") && (
@@ -218,7 +232,6 @@ function Workspace({ runtime, route, user, reviewId }: Props & { user: UserRespo
           {route === "portal" && (
             <PortalPage
               service={services.enterprise}
-              cache={auth.cache}
               organizationId={org}
               office={service}
               showSystemsLink={specialLinks.includes("systems")}

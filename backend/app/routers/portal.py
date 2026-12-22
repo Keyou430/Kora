@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,7 +11,6 @@ from app.auth.dependencies import (
     has_permission,
     require_permission,
 )
-from app.config import get_settings
 from app.database import get_db
 from app.models import (
     AuditEvent,
@@ -23,7 +22,6 @@ from app.models import (
     Role,
     User,
     WorkItem,
-    WorkItemEvent,
 )
 from app.schemas.portal import (
     ActivityResponse,
@@ -80,21 +78,21 @@ PORTAL_QUICK_LINKS = (
     QuickLinkResponse(
         id="knowledge-ai",
         name="知识问答",
-        url="/knowledge/ai",
+        url="/assistant",
         icon="IconBook",
         order=1,
     ),
     QuickLinkResponse(
         id="workspace",
         name="个人工作台",
-        url="/workspace",
+        url="/portal",
         icon="IconDashboard",
         order=2,
     ),
     QuickLinkResponse(
         id="organization",
         name="组织架构",
-        url="/organization/structure",
+        url="/organization",
         icon="IconUserGroup",
         order=3,
     ),
@@ -106,54 +104,6 @@ PORTAL_QUICK_LINKS = (
         order=4,
     ),
 )
-
-HR_DEMO_QUICK_LINKS = (
-    QuickLinkResponse(id="onboarding", name="新员工入职手册", url="/knowledge", icon="IconBook", order=1),
-    QuickLinkResponse(id="training", name="培训系统", url="/workspace", icon="IconDashboard", order=2),
-    QuickLinkResponse(id="performance", name="绩效考核", url="/workspace", icon="IconCheckCircle", order=3),
-    QuickLinkResponse(id="newcomer-faq", name="新人 FAQ", url="/knowledge", icon="IconMessage", order=4),
-    QuickLinkResponse(id="attendance", name="考勤与请假", url="/calendar", icon="IconCalendar", order=5),
-    QuickLinkResponse(id="labor-protection", name="劳保用品申领", url="/workspace", icon="IconSend", order=6),
-    QuickLinkResponse(id="employee-files", name="员工档案", url="/knowledge", icon="IconUserGroup", order=7),
-    QuickLinkResponse(id="safety-training", name="安全培训", url="/calendar", icon="IconNotification", order=8),
-)
-
-
-def is_hr_demo(context: OrganizationContext) -> bool:
-    return get_settings().app_env == "development" and context.user.username == "phase_c_demo"
-
-
-def hr_demo_announcements(now: datetime) -> list[AnnouncementResponse]:
-    content = (
-        ("demo-safety", "月度安全培训安排", "本周五组织全员月度安全培训，请各部门完成参训确认。", "安全行政部", True),
-        ("demo-attendance", "考勤与请假制度提醒", "新版考勤与请假流程本月起执行，请按时完成异常考勤补录。", "人力资源部", False),
-        ("demo-recruiting", "本周招聘面试安排", "机加工、质检及仓储岗位面试已排期，请相关部门准时参加。", "周敏", False),
-        ("demo-protection", "劳保用品发放通知", "夏季劳保用品将按车间名单统一发放，请负责人核对领用数量。", "人力资源部", False),
-    )
-    return [
-        AnnouncementResponse(
-            id=item_id,
-            title=title,
-            summary=summary,
-            content=summary,
-            author=author,
-            priority="important" if pinned else "normal",
-            status="published",
-            published_at=now - timedelta(hours=index * 8),
-            is_pinned=pinned,
-            is_read=True,
-        )
-        for index, (item_id, title, summary, author, pinned) in enumerate(content)
-    ]
-
-
-def hr_demo_activities(now: datetime) -> list[ActivityResponse]:
-    return [
-        ActivityResponse(id="demo-onboarding", type="event", title="3 名新员工完成入职", summary="机加工车间与质量部的新员工档案已归档。", occurred_at=now - timedelta(hours=2)),
-        ActivityResponse(id="demo-training", type="notice", title="岗位技能培训进度更新", summary="本月培训完成率提升至 92%。", occurred_at=now - timedelta(days=1)),
-        ActivityResponse(id="demo-recruitment", type="news", title="招聘岗位面试已排期", summary="6 个招聘缺口已完成候选人初筛。", occurred_at=now - timedelta(days=2)),
-    ]
-
 
 ACTIVITY_LABELS = {
     "organization.unit.create": ("组织架构已更新", "新增了组织单元"),
@@ -196,9 +146,8 @@ async def enterprise_info(
         )
     ).all()
     organization = context.membership.organization
-    demo = is_hr_demo(context)
-    company_name = "云枢精密五金" if demo else organization.name
-    department_id = "human-resources" if demo else f"organization-{context.organization_id}"
+    company_name = organization.name
+    department_id = f"organization-{context.organization_id}"
     roles = sorted({role.name for _, _, role in rows} | {context.role.name})
     positions = [
         PositionResponse(
@@ -224,44 +173,30 @@ async def enterprise_info(
     ]
     current_user = CurrentUserResponse(
         id=str(context.user_id),
-        name="周敏" if demo else context.user.username,
+        name=context.user.username,
         email=context.user.email,
         department_id=department_id,
-        department="人力资源部" if demo else organization.name,
-        position_id="position-hr-manager" if demo else f"role-{context.role.name}",
-        position="人事经理" if demo else context.role.name,
+        department=organization.name,
+        position_id=f"role-{context.role.name}",
+        position=context.role.name,
         avatar=None,
         joined_at=context.user.created_at,
         role=portal_role(context.role.name),
     )
-    if demo:
-        positions = [
-            PositionResponse(
-                id="position-hr-manager",
-                title="人事经理",
-                department_id=department_id,
-                level="负责人",
-            )
-        ]
-        people = [PersonResponse(**current_user.model_dump(exclude={"role"}))]
     return EnterpriseInfoResponse(
         company=CompanyResponse(
             id=str(organization.id),
             name=company_name,
-            short_name="云枢精密五金" if demo else organization.name[:24],
-            industry="精密五金制造" if demo else "Enterprise services",
-            description=(
-                "精密五金制造企业人力资源协同工作空间"
-                if demo
-                else f"{organization.name} enterprise workspace"
-            ),
+            short_name=organization.name[:24],
+            industry="Enterprise services",
+            description=f"{organization.name} 企业工作台",
         ),
         current_user=current_user,
         announcements=[],
         departments=[
             DepartmentResponse(
                 id=department_id,
-                name="人力资源部" if demo else organization.name,
+                name=organization.name,
                 member_count=len(people),
             )
         ],
@@ -386,37 +321,6 @@ async def portal_todos(
     ]
 
 
-async def portal_work_item_todos(
-    db: AsyncSession,
-    context: OrganizationContext,
-) -> list[PortalTodoResponse]:
-    items = list(
-        (
-            await db.scalars(
-                select(WorkItem)
-                .where(
-                    WorkItem.organization_id == context.organization_id,
-                    WorkItem.assignee_membership_id == context.membership.id,
-                    WorkItem.status.in_(("pending", "in_progress", "completed")),
-                )
-                .order_by(WorkItem.status, WorkItem.due_at, WorkItem.id)
-                .limit(20)
-            )
-        ).all()
-    )
-    return [
-        PortalTodoResponse(
-            id=str(item.id),
-            title=item.title,
-            due_at=item.due_at,
-            priority=item.priority,
-            completed=item.status == "completed",
-            href="/workspace",
-        )
-        for item in items
-    ]
-
-
 async def portal_activities(
     db: AsyncSession,
     context: OrganizationContext,
@@ -452,11 +356,7 @@ async def get_enterprise(
     db: DbSession, context: PortalReadContext
 ) -> EnterpriseInfoResponse:
     info = await enterprise_info(db, context)
-    announcements = (
-        hr_demo_announcements(datetime.now(UTC))
-        if is_hr_demo(context)
-        else await published_announcements(db, context)
-    )
+    announcements = await published_announcements(db, context)
     return info.model_copy(update={"announcements": announcements})
 
 
@@ -465,24 +365,12 @@ async def get_portal(
     db: DbSession, context: PortalReadContext
 ) -> EnterprisePortalResponse:
     info = await enterprise_info(db, context)
-    demo = is_hr_demo(context)
-    now = datetime.now(UTC)
     return EnterprisePortalResponse(
         **info.model_dump(exclude={"announcements"}),
-        announcements=(
-            hr_demo_announcements(now)
-            if demo
-            else await published_announcements(db, context)
-        ),
-        activities=(
-            hr_demo_activities(now) if demo else await portal_activities(db, context)
-        ),
-        todos=(
-            await portal_work_item_todos(db, context)
-            if demo
-            else await portal_todos(db, context)
-        ),
-        quick_links=list(HR_DEMO_QUICK_LINKS if demo else PORTAL_QUICK_LINKS),
+        announcements=await published_announcements(db, context),
+        activities=await portal_activities(db, context),
+        todos=await portal_todos(db, context),
+        quick_links=list(PORTAL_QUICK_LINKS),
         collaborators=[person for person in info.people if person.id != str(context.user_id)][:8],
     )
 
@@ -706,46 +594,6 @@ async def update_portal_todo(
     db: DbSession,
     context: WorkItemWriteContext,
 ) -> PortalTodoResponse:
-    if is_hr_demo(context):
-        item = await db.scalar(
-            select(WorkItem).where(
-                WorkItem.id == reminder_id,
-                WorkItem.organization_id == context.organization_id,
-                WorkItem.assignee_membership_id == context.membership.id,
-            )
-        )
-        if item is None:
-            raise HTTPException(status_code=404, detail="Portal todo not found")
-        previous = item.status
-        target = "completed" if payload.completed else "pending"
-        if previous != target:
-            item.status = target
-            db.add(
-                WorkItemEvent(
-                    organization_id=context.organization_id,
-                    work_item_id=item.id,
-                    actor_membership_id=context.membership.id,
-                    from_status=previous,
-                    to_status=target,
-                )
-            )
-        await record_audit(
-            db,
-            context.membership,
-            action="portal.todo.update",
-            resource_type="work_item",
-            resource_id=str(item.id),
-            details={"completed": payload.completed},
-        )
-        await db.commit()
-        return PortalTodoResponse(
-            id=str(item.id),
-            title=item.title,
-            due_at=item.due_at,
-            priority=item.priority,
-            completed=payload.completed,
-            href="/workspace",
-        )
     reminder = await db.scalar(
         select(Reminder).where(
             Reminder.id == reminder_id,
@@ -862,100 +710,6 @@ async def ensure_dashboard_layout(
     return layout
 
 
-def hr_demo_dashboard(
-    now: datetime,
-    todos: list[dict[str, object]],
-    reminders: list[Reminder],
-) -> DashboardDataResponse:
-    smart_tasks = (
-        ("weekly-headcount", "每周人力统计", "汇总各部门在岗、缺口与人员异动", "weekly", 76),
-        ("monthly-attendance", "月度考勤汇总", "核对异常考勤并生成月度汇总", "monthly", 58),
-        ("onboarding-reminder", "新员工培训提醒", "提醒新员工与带教负责人完成课程", "weekly", 84),
-        ("safety-inspection", "安全培训巡检", "检查各车间安全培训签到与覆盖情况", "weekly", 65),
-        ("turnover-review", "人员流失复盘", "分析离职原因并整理稳定性建议", "monthly", 42),
-        ("vacancy-analysis", "岗位缺口分析", "按部门梳理招聘优先级和到岗计划", "weekly", 71),
-    )
-    event_specs = (
-        ("interview", "招聘面试", 0, 10, "meeting", "机加工与质检岗位候选人面试"),
-        ("onboarding", "入职培训", 1, 9, "event", "新员工入职流程与厂区规范培训"),
-        ("safety", "安全培训", 2, 14, "event", "月度安全生产与劳保佩戴培训"),
-        ("attendance", "考勤提交", 3, 17, "deadline", "提交本月考勤异常复核结果"),
-        ("supplies", "劳保用品发放", 4, 15, "reminder", "按车间清单发放夏季劳保用品"),
-    )
-    calendar_events = []
-    for event_id, title, day_offset, hour, event_type, description in event_specs:
-        start = (now + timedelta(days=day_offset)).replace(
-            hour=hour, minute=0, second=0, microsecond=0
-        )
-        calendar_events.append(
-            {
-                "id": f"demo-{event_id}",
-                "title": title,
-                "start": start,
-                "end": start + timedelta(hours=1),
-                "type": event_type,
-                "description": description,
-                "color": "#1677ff",
-                "allDay": False,
-            }
-        )
-    for reminder in reminders:
-        calendar_events.append(
-            {
-                "id": f"reminder-{reminder.id}",
-                "title": reminder.title,
-                "start": reminder.due_date,
-                "end": reminder.due_date + timedelta(hours=1),
-                "type": "reminder",
-                "description": reminder.description or "",
-                "color": "#d46b08",
-                "allDay": False,
-            }
-        )
-    return DashboardDataResponse(
-        todos=todos,
-        pipelines=[
-            {
-                "id": f"demo-{task_id}",
-                "title": title,
-                "summary": summary,
-                "result": "",
-                "source": "每周任务" if recurrence == "weekly" else "每月任务",
-                "status": "processing" if progress < 80 else "pending_review",
-                "progress": progress,
-                "createdAt": now - timedelta(days=index + 1),
-                "executedAt": None,
-            }
-            for index, (task_id, title, summary, recurrence, progress) in enumerate(smart_tasks)
-        ],
-        calendar_events=calendar_events,
-        notifications=[
-            {"id": "hr-notice-1", "title": "2 项异常考勤待复核", "createdAt": now, "read": False},
-            {"id": "hr-notice-2", "title": "3 名新员工培训即将到期", "createdAt": now - timedelta(hours=3), "read": False},
-            {"id": "hr-notice-3", "title": "本周面试安排已更新", "createdAt": now - timedelta(days=1), "read": True},
-        ],
-        recent_visits=[
-            {"id": "employee-files", "label": "员工档案", "path": "/knowledge"},
-            {"id": "training", "label": "培训系统", "path": "/workspace"},
-            {"id": "attendance", "label": "考勤与请假", "path": "/calendar"},
-        ],
-        quick_actions=[
-            {"id": item.id, "label": item.name, "path": item.url}
-            for item in HR_DEMO_QUICK_LINKS
-        ],
-        metrics=[
-            {"id": "headcount", "label": "在岗人数", "value": "286 人", "progress": 95, "trend": "较上月 +4"},
-            {"id": "vacancies", "label": "招聘缺口", "value": "6 人", "progress": 68, "trend": "本周已面试 9 人"},
-            {"id": "onboarding-cycle", "label": "新员工上岗周期", "value": "6.5 天", "progress": 82, "trend": "缩短 1.2 天"},
-            {"id": "turnover", "label": "月度离职率", "value": "1.8%", "progress": 88, "trend": "低于目标 0.7%"},
-            {"id": "attendance", "label": "考勤异常", "value": "5 项", "progress": 72, "trend": "2 项待复核"},
-            {"id": "training", "label": "培训完成率", "value": "92%", "progress": 92, "trend": "较上月 +6%"},
-            {"id": "safety", "label": "安全培训覆盖率", "value": "96%", "progress": 96, "trend": "11 人待补训"},
-            {"id": "probation", "label": "试用期转正情况", "value": "8 / 10", "progress": 80, "trend": "2 人待评估"},
-        ],
-    )
-
-
 @dashboard_router.get("", response_model=DashboardDataResponse)
 async def get_dashboard(
     db: DbSession, context: InternalContext
@@ -1004,8 +758,6 @@ async def get_dashboard(
             }
             for item in work_items
         ]
-    if is_hr_demo(context):
-        return hr_demo_dashboard(datetime.now(UTC), todos, reminders)
 
     return DashboardDataResponse(
         todos=todos,
@@ -1041,7 +793,7 @@ async def get_dashboard(
             {"id": "portal", "label": "企业门户", "path": "/portal"},
         ],
         quick_actions=[
-            {"id": "knowledge-ai", "label": "AI 问答", "path": "/knowledge?panel=ai"},
+            {"id": "knowledge-ai", "label": "AI 问答", "path": "/assistant"},
             {"id": "knowledge", "label": "企业知识库", "path": "/knowledge"},
             {"id": "calendar", "label": "查看日历", "path": "/calendar"},
         ],

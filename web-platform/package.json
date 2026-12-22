@@ -1,5 +1,5 @@
 {
-  "name": "hr-frontend",
+  "name": "hengxu-workspace",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -32,7 +32,6 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
-    "gridstack": "^13.0.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   }

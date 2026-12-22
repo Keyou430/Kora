@@ -32,6 +32,7 @@ POST /api/auth/switch-organization
 """.splitlines())
 
 PERSONAL = frozenset("""\
+POST /api/client-errors
 GET /api/dashboard/layout
 PUT /api/dashboard/layout
 POST /api/dashboard/layout/reset

@@ -1,5 +1,5 @@
 import { submitAfterPreview } from "./flowPreview";
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useLayoutEffect, useState, type FormEvent } from "react";
 import type { Fields, OfficeRequest, OfficeService } from "../api/services/officeService";
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
 import { useCommand, useOfficeQuery, states } from "./officeHooks";
@@ -16,10 +16,12 @@ function Options({
   service,
   kind,
   fields,
+  onReady,
 }: {
   service: OfficeService;
   kind: "asset" | "expense" | "onboard" | "transfer" | "vacancy" | "candidate";
   fields: Fields;
+  onReady: (ready: boolean) => void;
 }) {
   const { value, error, reload } = useOfficeQuery(
     useCallback(async () => {
@@ -34,6 +36,10 @@ function Options({
     }, [service, kind]),
     false,
   );
+  // 下拉框可操作的同一帧同步按钮状态，避免快速选择后第一次提交被忽略。
+  useLayoutEffect(() => {
+    onReady(Boolean(value?.length));
+  }, [onReady, value]);
   if (!value) return <Feedback error={error} reload={reload} />;
   const [field, label] = {
     candidate: ["vacancy_id", "招聘岗位"],
@@ -43,11 +49,12 @@ function Options({
     onboard: ["position_id", "目标部门与岗位"],
     transfer: ["position_id", "目标部门与岗位"],
   }[kind];
+  if (!value.length) return <p role="status">没有可选的{label}，请联系管理员配置后重试。</p>;
   return (
     <label>
       {label}
       <select required name={field} defaultValue={fields[field] ?? ""}>
-        <option value="">{value.length ? "请选择" : "暂无可用项，请联系管理员"}</option>
+        <option value="">请选择</option>
         {value.map((item) => (
           <option key={item.id} value={item.id}>
             {item.label}
@@ -65,6 +72,10 @@ export function BusinessForm({
 }: Props & { kind: BusinessKind; original?: OfficeRequest }) {
   const [draft, setDraft] = useState(original?.status === "draft" ? original : undefined);
   const [stale, setStale] = useState(false);
+  const needsOptions = kind === "asset" || kind === "expense" || kind === "onboard" ||
+    kind === "transfer" || kind === "vacancy" || kind === "candidate";
+  const [optionsReady, setOptionsReady] = useState(false);
+  const unavailable = needsOptions && !optionsReady;
   const cmd = useCommand();
   const query = new URLSearchParams(location.search);
   const fields: Fields = { ...original?.fields };
@@ -79,6 +90,7 @@ export function BusinessForm({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (unavailable || stale || cmd.pending) return;
     const form = new FormData(e.currentTarget);
     const send = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "save";
     const input: Fields = {};
@@ -107,7 +119,14 @@ export function BusinessForm({
     return (
       <label>
         {label}
-        <input required readOnly={!!fields.plan_id} name={name} type={type} maxLength={200} defaultValue={fields[name] ?? ""} />
+        <input required readOnly={!!fields.plan_id} name={name} type={type} maxLength={200}
+          {...(type === "number" ? { min: 1, max: name === "quantity" ? 1000000 : 10000, step: 1 } : {})}
+          onChange={type === "number" ? (event) => {
+            const input = event.currentTarget;
+            input.setCustomValidity("");
+            if (!input.validity.valid) input.setCustomValidity(label + "须为 1 至 " + input.max + " 的整数");
+          } : undefined}
+          defaultValue={fields[name] ?? ""} />
       </label>
     );
   }
@@ -161,8 +180,8 @@ export function BusinessForm({
           {field("clock_time", "打卡时间", "time")}
         </>
       )}
-      {(kind === "asset" || kind === "expense" || kind === "onboard" || kind === "transfer" || kind === "vacancy" || kind === "candidate") && (
-        <Options kind={kind} fields={fields} service={service} />
+      {needsOptions && (
+        <Options kind={kind} fields={fields} service={service} onReady={setOptionsReady} />
       )}
       {kind === "expense" && (
         <>
@@ -193,10 +212,10 @@ export function BusinessForm({
       {cmd.error && <p role="alert">{cmd.error}</p>}
       {draft && <a href={"/office?requestId=" + draft.id}>查看已保存草稿</a>}
       <div className="hx-actions">
-        <button type="submit" value="save" disabled={cmd.pending || stale}>
+        <button type="submit" value="save" disabled={cmd.pending || stale || unavailable}>
           保存草稿
         </button>
-        <button type="submit" className="hx-primary" value="send" disabled={cmd.pending || stale}>
+        <button type="submit" className="hx-primary" value="send" disabled={cmd.pending || stale || unavailable}>
           提交申请
         </button>
       </div>

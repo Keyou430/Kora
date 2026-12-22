@@ -1,8 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager
 from contextlib import suppress
+from typing import Literal
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +12,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.encoders import jsonable_encoder
 
+from app.auth.dependencies import CurrentOrganizationContext
 from app.auth.route_scope import enforce_declaration
+from app.request_logging import RequestLogging, logger, request_id
 from app.config import get_settings
 from app.database import SessionLocal, engine
 from app.routers import (
@@ -113,7 +117,24 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
+app.add_middleware(RequestLogging)
+
+
+class ClientError(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["script", "promise", "network", "api"]
+    related_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
+
+
+@app.post("/api/client-errors", status_code=204, tags=["System"])
+async def client_error(event: ClientError, _context: CurrentOrganizationContext):
+    # 仅接收枚举值及请求标识，禁止上报页面地址、表单内容、异常原文或堆栈。
+    logger.warning(
+        "client_error request_id=%s kind=%s related_id=%s",
+        request_id.get(), event.kind, event.related_id or "-",
+    )
 
 
 @app.exception_handler(StarletteHTTPException)

@@ -1,6 +1,5 @@
 export * from "./authService";
 export * from "./dashboardService";
-export * from "./enterprisePortalMapper";
 export * from "./enterpriseService";
 export * from "./systemsAccessService";
 export {
@@ -23,12 +22,6 @@ export {
   type RunStopResponse,
 } from "./chatService";
 export { createChatStreamService, parseSseFrames, type ChatStreamService, type SseFrame } from "./chatStream";
-export {
-  mapChatMessagesToLegacyMessages,
-  mapChatSessionsToLegacySessions,
-  type LegacyChatMessage,
-  type LegacyChatSession,
-} from "./chatLegacyMapper";
 export {
   createAuditService,
   type AuditEventListQuery,
@@ -116,10 +109,6 @@ export {
   type KnowledgeService,
   type KnowledgeUpdate,
 } from "./knowledgeService";
-export {
-  mapKnowledgeEntriesToLegacyCards,
-  type LegacyKnowledgeCard,
-} from "./knowledgeLegacyMapper";
 export {
   createMemoryService,
   type MemoryCreate,

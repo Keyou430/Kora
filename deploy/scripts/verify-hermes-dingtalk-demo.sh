@@ -12,7 +12,7 @@ grep -q '^_config_version: 33$' "$DEPLOY_ROOT/hermes/config.yaml"
 grep -q '^_config_version: 33$' "$DEPLOY_ROOT/hermes/config.knowledge.yaml"
 grep -q '  dingtalk:' "$DEPLOY_ROOT/hermes/config.yaml"
 test "$(grep -c '    - skills' "$DEPLOY_ROOT/hermes/config.yaml")" -ge 2
-grep -q '星纪年AI工作平台' "$DEPLOY_ROOT/hermes/SOUL.md"
+grep -q '衡序企业智能协同平台' "$DEPLOY_ROOT/hermes/SOUL.md"
 grep -q 'name: hr-weekly-report' "$DEPLOY_ROOT/hermes/skills/hr-weekly-report/SKILL.md"
 grep -q '钉钉会话中完成文本交付' "$DEPLOY_ROOT/hermes/skills/hr-weekly-report/SKILL.md"
 

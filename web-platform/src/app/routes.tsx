@@ -11,7 +11,7 @@ export type AppRoute = {
   label: string;
   path: string;
   permissions: string[];
-  status: "legacy-host" | "react-ready" | "presentation-only";
+  status: "react-ready";
   statuses: RouteStatus[];
 };
 
@@ -31,14 +31,6 @@ export const appRoutes: AppRoute[] = [
     path: "/portal",
     permissions: ["portal:read"],
     status: "react-ready",
-    statuses: standardStatuses,
-  },
-  {
-    id: "dashboard",
-    label: "驾驶舱",
-    path: "/",
-    permissions: ["portal:read"],
-    status: "legacy-host",
     statuses: standardStatuses,
   },
   {
@@ -90,38 +82,6 @@ export const appRoutes: AppRoute[] = [
     statuses: standardStatuses,
   },
   {
-    id: "work-items",
-    label: "工作项",
-    path: "/work-items",
-    permissions: ["work_items:read"],
-    status: "legacy-host",
-    statuses: standardStatuses,
-  },
-  {
-    id: "memory",
-    label: "记忆",
-    path: "/memory",
-    permissions: ["memory:read"],
-    status: "react-ready",
-    statuses: standardStatuses,
-  },
-  {
-    id: "skills",
-    label: "技能",
-    path: "/skills",
-    permissions: ["skills:read"],
-    status: "react-ready",
-    statuses: standardStatuses,
-  },
-  {
-    id: "reminders",
-    label: "提醒",
-    path: "/reminders",
-    permissions: ["reminders:read"],
-    status: "react-ready",
-    statuses: standardStatuses,
-  },
-  {
     id: "hermes",
     label: "Hermes Profiles",
     path: "/hermes",
@@ -138,25 +98,16 @@ export const appRoutes: AppRoute[] = [
 ];
 
 export const officeRoutes = new Set(["portal","office","inbox","messages","organization","services","projects","calendar","library","assistant","chat","insights","systems","access"]);
-const reactOwnedRouteIds = new Set([
-  ...officeRoutes,
-  "hermes",
-  "invitations",
-  "organization",
-  "pipeline",
-  "portal",
-  "users",
-  "knowledge",
+
+// 已发出的旧链接只映射到现有办公功能，未知地址仍显示找回入口。
+const aliases = new Map([
+  ["/", "/portal"], ["/index.html", "/portal"], ["/dashboard", "/portal"],
+  ["/workspace", "/portal"], ["/organization/structure", "/organization"], ["/knowledge/ai", "/assistant"],
+  ["/reminders", "/calendar"], ["/work-items", "/projects"],
 ]);
 
-export function resolveRoute(pathname: string): AppRoute {
-  return (
-    appRoutes.find((route) => route.path === pathname) ??
-    appRoutes.find((route) => route.id === "dashboard") ??
-    appRoutes[0]
-  );
-}
-
-export function isReactOwnedRoute(pathname: string): boolean {
-  return reactOwnedRouteIds.has(resolveRoute(pathname).id);
+export function resolveRoute(pathname: string): AppRoute | undefined {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  const target = aliases.get(path) ?? path;
+  return appRoutes.find((route) => route.path === target);
 }

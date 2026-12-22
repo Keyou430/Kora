@@ -33,13 +33,15 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   details?: unknown;
+  requestId?: string;
 
-  constructor(status: number, message: string, code?: string, details?: unknown) {
+  constructor(status: number, message: string, code?: string, details?: unknown, requestId?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -108,6 +110,7 @@ async function throwApiError(response: Response): Promise<never> {
     error?.message || (typeof detail === "string" ? detail : null) || response.statusText || "Request failed",
     error?.code,
     error?.details,
+    response.headers.get("X-Request-ID") ?? undefined,
   );
 }
 
@@ -146,11 +149,18 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       body = JSON.stringify(requestOptions.body);
     }
 
-    const response = await fetchFn(buildUrl(baseUrl, path), {
-      ...fetchOptions,
-      headers,
-      body,
-    });
+    let response: Response;
+    try {
+      response = await fetchFn(buildUrl(baseUrl, path), { ...fetchOptions, headers, body });
+    } catch (error) {
+      if (!fetchOptions.signal?.aborted && !(error instanceof Error && error.name === "AbortError")) {
+        window.dispatchEvent(new Event("hx:network-error"));
+      }
+      throw error;
+    }
+    if (response.status >= 500) {
+      window.dispatchEvent(new CustomEvent("hx:api-error", {detail: response.headers.get("X-Request-ID")}));
+    }
 
     if (
       response.status === 401 &&
@@ -208,7 +218,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           const error = payload && typeof payload === "object" && "error" in payload
             ? (payload as { error?: { code?: string; message?: string; details?: unknown } }).error
             : null;
-          reject(new ApiError(xhr.status, error?.message || xhr.statusText || "Request failed", error?.code, error?.details));
+          reject(new ApiError(xhr.status, error?.message || xhr.statusText || "Request failed", error?.code, error?.details, xhr.getResponseHeader("X-Request-ID") ?? undefined));
           return;
         }
         resolve(payload as T);

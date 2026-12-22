@@ -209,6 +209,36 @@ export function OrganizationPage({
     }
   }
 
+  const visibleMembers = viewModel ? viewModel.people.filter((person) => {
+    const placement = asObject(
+      viewModel.placements.find(
+        (row) => readNumber(asObject(row).membership_id) === person.membershipId,
+      ),
+    );
+    const unitId = readNumber(placement.unit_id);
+    const positionId = readNumber(placement.position_id);
+    const managerId = readNumber(placement.manager_membership_id);
+    const unitName = viewModel.units.find((unit) => unit.id === unitId)?.name ?? "";
+    const positionName =
+      viewModel.positions.find((position) => position.id === positionId)?.title ??
+      "";
+    const needle = memberSearch.trim().toLocaleLowerCase();
+    const enabled = person.isActive && person.accountActive;
+    return (
+      (!needle ||
+        `${person.displayName} ${person.username} ${person.email}`
+          .toLocaleLowerCase()
+          .includes(needle)) &&
+      (!memberRole || person.role === memberRole) &&
+      (!memberStatus || (memberStatus === "active") === enabled) &&
+      (!memberUnit || String(unitId) === memberUnit || unitName === memberUnit) &&
+      (!memberPosition ||
+        String(positionId) === memberPosition ||
+        positionName === memberPosition) &&
+      (!memberManager || String(managerId) === memberManager)
+    );
+  }) : [];
+
   const canManage =
     mayManage &&
     organizationId !== null &&
@@ -434,39 +464,13 @@ export function OrganizationPage({
                 </select>
               </label>
             </div>
-            {viewModel.people.length ? (
+            {visibleMembers.length ? (
               <ul>
-                {viewModel.people
-                  .filter((person) => {
-                    const placement = asObject(
-                      viewModel.placements.find(
-                        (row) => readNumber(asObject(row).membership_id) === person.membershipId,
-                      ),
-                    );
-                    const unitId = readNumber(placement.unit_id);
-                    const positionId = readNumber(placement.position_id);
-                    const managerId = readNumber(placement.manager_membership_id);
-                    const unitName = viewModel.units.find((unit) => unit.id === unitId)?.name ?? "";
-                    const positionName =
-                      viewModel.positions.find((position) => position.id === positionId)?.title ??
-                      "";
-                    const needle = memberSearch.trim().toLocaleLowerCase();
-                    const enabled = person.isActive && person.accountActive;
-                    return (
-                      (!needle ||
-                        `${person.displayName} ${person.username} ${person.email}`
-                          .toLocaleLowerCase()
-                          .includes(needle)) &&
-                      (!memberRole || person.role === memberRole) &&
-                      (!memberStatus || (memberStatus === "active") === enabled) &&
-                      (!memberUnit || String(unitId) === memberUnit || unitName === memberUnit) &&
-                      (!memberPosition ||
-                        String(positionId) === memberPosition ||
-                        positionName === memberPosition) &&
-                      (!memberManager || String(managerId) === memberManager)
-                    );
-                  })
-                  .map((person) => (
+                {visibleMembers.map((person) => {
+                  const managerId = readNumber(asObject(viewModel.placements.find(
+                    (row) => readNumber(asObject(row).membership_id) === person.membershipId,
+                  )).manager_membership_id);
+                  return (
                     <li key={person.membershipId}>
                       <strong>{person.displayName}</strong>
                       <span>{person.username}</span>
@@ -501,18 +505,9 @@ export function OrganizationPage({
                       </span>
                       <span>
                         主管：
-                        {viewModel.people.find(
-                          (candidate) =>
-                            candidate.membershipId ===
-                            readNumber(
-                              asObject(
-                                viewModel.placements.find(
-                                  (row) =>
-                                    readNumber(asObject(row).membership_id) === person.membershipId,
-                                ),
-                              ).manager_membership_id,
-                            ),
-                        )?.displayName ?? "未指定"}
+                        {managerId
+                          ? viewModel.people.find((candidate) => candidate.membershipId === managerId)?.displayName ?? "已配置，姓名不可见"
+                          : "未指定"}
                       </span>
                       <span>{person.role}</span>
                       <span>{person.memberType}</span>
@@ -574,8 +569,21 @@ export function OrganizationPage({
                         />
                       ) : null}
                     </li>
-                  ))}
+                  );
+                })}
               </ul>
+            ) : viewModel.people.length ? (
+              <div>
+                <p role="status">没有匹配的成员</p>
+                <button type="button" onClick={() => {
+                  setMemberSearch("");
+                  setMemberRole("");
+                  setMemberUnit("");
+                  setMemberPosition("");
+                  setMemberManager("");
+                  setMemberStatus("");
+                }}>清除筛选</button>
+              </div>
             ) : (
               <p>暂无成员</p>
             )}

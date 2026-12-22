@@ -356,3 +356,25 @@ it("提醒必须同时填写标题和时间，提交时使用标准时间", asyn
   ));
   await waitFor(() => expect(submit).toBeDisabled());
 });
+
+it("展示本地提醒时间和已完成状态，容忍无效日期", async () => {
+  setup({ reminders: { listReminders: async () => ({ items: [
+    { id: 1, title: "评审", due_date: "2027-02-12T02:30:00Z", status: "completed" },
+    { id: 2, title: "待安排", due_date: "invalid", status: "pending" },
+  ] }) } }, "calendar");
+  expect(await screen.findByText(/本地时间/)).toHaveTextContent(
+    new Date("2027-02-12T02:30:00Z").toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit", hour12:false}),
+  );
+  expect(screen.getByRole("button", { name: "已完成" })).toBeDisabled();
+  expect(screen.getByText("时间未注明")).toBeVisible();
+});
+
+it("检索零命中与尚未检索可区分，输入新问题清除旧反馈", async () => {
+  setup({ knowledge: { listEntries: async () => [], retrieve: async () => ({citations: []}) } }, "library");
+  const input = screen.getByLabelText("检索制度或文档");
+  fireEvent.change(input, {target: {value: "未命中"}});
+  fireEvent.click(screen.getByText("检索并获取引用"));
+  expect(await screen.findByText(/未找到匹配的文档/)).toBeVisible();
+  fireEvent.change(input, {target: {value: "另一条"}});
+  expect(screen.queryByText(/未找到匹配的文档/)).toBeNull();
+});

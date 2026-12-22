@@ -27,6 +27,18 @@ const str = (row: Row, key: string, fallback = "") =>
   String(row[key] ?? row[key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] ?? fallback);
 const err = (e: unknown) => (e instanceof Error ? e.message : "请求失败，请重试");
 
+const taskLabels: Record<string, string> = {
+  pending: "待处理", in_progress: "进行中", completed: "已完成", cancelled: "已取消",
+};
+
+function reminderTime(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "时间未注明";
+  return date.toLocaleString("zh-CN", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+  }) + "（本地时间）";
+}
+
 export function WorkspaceTools({ runtime, section, user }: Props) {
   const org = user.organization_id;
   const memberId = user.membership_id;
@@ -46,7 +58,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
   const [originalReason, setOriginalReason] = useState("");
   const [leaveReason, setLeaveReason] = useState("");
   const [reportPrompt, setReportPrompt] = useState("");
-  const [answer, setAnswer] = useState<Row[]>([]);
+  const [answer, setAnswer] = useState<Row[] | null>(null);
   const [policyAnswer, setPolicyAnswer] = useState("");
   const [projectId, setProjectId] = useState("");
   const [assignee, setAssignee] = useState(String(user.membership_id ?? ""));
@@ -184,7 +196,8 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
     });
   }
   async function searchKnowledge() {
-    if (!body.trim()) return;
+    if (busy || !body.trim()) return;
+    setAnswer(null);
     setBusy(true);
     setError("");
     try {
@@ -495,7 +508,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                 .map((r) => (
                   <article className="workspace-item" key={str(r, "id")}>
                     <strong>{str(r, "title")}</strong>
-                    <span className="hx-tag">{str(r, "status", "pending")}</span>
+                    <span className="hx-tag">{taskLabels[str(r, "status", "pending")] ?? "未知状态"}</span>
                     <button
                       disabled={busy || str(r, "status") === "completed"}
                       onClick={() =>
@@ -579,14 +592,14 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
             {rows.map((r) => (
               <article className="workspace-item" key={str(r, "id")}>
                 <strong>{str(r, "title")}</strong>
-                <small>{str(r, "due_date", "时间未注明")}</small>
+                <small>{reminderTime(str(r, "due_date"))}</small>
                 <button
                   disabled={busy || str(r, "status") === "completed"}
                   onClick={() =>
                     void act(() => runtime.services.reminders.completeReminder(Number(r.id)))
                   }
                 >
-                  完成提醒
+                  {str(r, "status") === "completed" ? "已完成" : "完成提醒"}
                 </button>
               </article>
             ))}
@@ -620,7 +633,12 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
             检索制度或文档
             <input
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              disabled={busy}
+              onChange={(e) => {
+                setBody(e.target.value);
+                setAnswer(null);
+                setError("");
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void searchKnowledge();
               }}
@@ -633,7 +651,9 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
           >
             检索并获取引用
           </button>
-          {answer.map((r, i) => (
+          {busy && <p role="status">正在检索…</p>}
+          {answer?.length === 0 && <p role="status">{error ? "已加载文档中没有匹配项" : "未找到匹配的文档，请更换关键词"}</p>}
+          {answer?.map((r, i) => (
             <article className="workspace-item" key={i}>
               <strong>{str(r, "title", "检索结果")}</strong>
               <p>{str(r, "content", str(r, "snippet"))}</p>
@@ -673,7 +693,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                 <p>{policyAnswer}</p>
               </article>
             )}
-            {answer.map((r, i) => (
+            {answer?.map((r, i) => (
               <article className="workspace-item" key={i}>
                 <strong>{str(r, "title", "制度依据")}</strong>
                 <p>{str(r, "content", str(r, "snippet"))}</p>

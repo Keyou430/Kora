@@ -58,11 +58,6 @@ export function createAuthRuntime(options: AuthRuntimeOptions = {}): AuthRuntime
     baseUrl: options.baseUrl,
     clearSession: () => {
       void getStore().logout();
-      // The legacy app.js layer keeps its own in-memory token; without this
-      // event it would keep calling APIs with the expired session.
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        window.dispatchEvent(new CustomEvent("agent-platform:session-cleared"));
-      }
     },
     fetchFn: options.fetchFn,
     getAccessToken: () =>

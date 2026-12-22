@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AuditEvent, OrganizationMembership
+from app.request_logging import request_id
 
 
 async def record_audit(
@@ -19,6 +20,7 @@ async def record_audit(
         AuditEvent(
             organization_id=membership.organization_id,
             actor_user_id=membership.user_id,
+            request_id=request_id.get(),
             action=action,
             outcome=outcome,
             resource_type=resource_type,

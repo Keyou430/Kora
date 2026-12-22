@@ -41,6 +41,6 @@ describe("app runtime", () => {
     });
 
     expect(target.__agentRuntime).toBe(runtime);
-    expect(target.__contractAuth?.getToken()).toBe(null);
+    expect(target.__agentRuntime?.auth.store.getState().session).toBeNull();
   });
 });

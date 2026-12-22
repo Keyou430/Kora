@@ -3,7 +3,7 @@ import type { ApiClient } from "../client";
 import { createEnterpriseService } from "./enterpriseService";
 
 const portalResponse = {
-  company: { id: 1, name: "星纪年" },
+  company: { id: 1, name: "衡序设计" },
   currentUser: { id: 10, username: "keyou" },
   announcements: [],
   departments: [],
@@ -28,46 +28,6 @@ describe("enterprise service", () => {
 
     expect(result).toBe(portalResponse);
     expect(request).toHaveBeenCalledWith("/enterprise/portal");
-  });
-
-  it("maps the contract portal endpoint to legacy bootstrap data", async () => {
-    const request = vi.fn();
-    const client: ApiClient = {
-      request: async (path) => request(path),
-    };
-    request.mockResolvedValue({
-      ...portalResponse,
-      currentUser: {
-        id: "10",
-        name: "Keyou",
-        email: "keyou@example.com",
-        department: "前端组",
-        position: "负责人",
-      },
-      todos: [
-        {
-          id: "todo-1",
-          title: "处理审批",
-          priority: "high",
-          completed: false,
-        },
-      ],
-    });
-    const service = createEnterpriseService(client);
-
-    const bootstrap = await service.getLegacyBootstrap({
-      metrics: [{ id: "m1" }],
-    });
-
-    expect(bootstrap.workspace?.tasks?.[0]).toMatchObject({
-      id: "todo-1",
-      done: false,
-    });
-    expect(bootstrap.workspace?.dashboard?.profile).toMatchObject({
-      name: "Keyou",
-      department: "前端组",
-    });
-    expect(bootstrap.workspace?.dashboard?.metrics).toEqual([{ id: "m1" }]);
   });
 
   it("manages announcements through contract endpoints", async () => {

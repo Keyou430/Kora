@@ -1,14 +1,11 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { LegacyWorkspaceHost } from "./LegacyWorkspaceHost";
 import type { AppRuntime } from "./appRuntime";
 import { OfficeShell } from "./OfficeShell";
-import { resolveRoute, officeRoutes, type AppRoute } from "./routes";
-import { DashboardPage } from "../pages/DashboardPage";
+import { resolveRoute, officeRoutes } from "./routes";
 import { HermesPage } from "../pages/HermesPage";
 import { InvitationsPage } from "../pages/InvitationsPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
 import { PipelinePage } from "../pages/PipelinePage";
-import { PortalPage } from "../pages/PortalPage";
 import { UsersPage } from "../pages/UsersPage";
 import { ChatPage } from "../pages/ChatPage";
 import { KnowledgePage } from "../pages/KnowledgePage";
@@ -24,7 +21,7 @@ function resolveRuntime(runtime?: AppRuntime): AppRuntime | null {
 }
 
 export function App({ pathname = "/", runtime }: AppProps) {
-  const activeRoute: AppRoute = resolveRoute(pathname);
+  const activeRoute = resolveRoute(pathname);
   const appRuntime = resolveRuntime(runtime);
   const authStore = appRuntime?.auth.store;
   const subscribe = useCallback(
@@ -41,40 +38,27 @@ export function App({ pathname = "/", runtime }: AppProps) {
     getOrganizationId,
   );
 
-  const routeContent = (() => {
-    if (!appRuntime || activeRoute.status !== "react-ready") {
-      return <LegacyWorkspaceHost routeId={activeRoute.id} />;
-    }
+  if (!activeRoute) {
+    return (
+      <main className="hx">
+        <h1>页面不存在</h1>
+        <a href="/portal">返回工作台</a>
+      </main>
+    );
+  }
 
-    if (appRuntime.services.office && activeRoute.id === "pipeline" && typeof window !== "undefined") {
-      const reviewId = new URLSearchParams(window.location.search).get("review");
-      if (reviewId !== null) {
-        return <OfficeShell runtime={appRuntime} route="inbox" reviewId={reviewId} />;
-      }
+  const reviewId = activeRoute.id === "pipeline" && typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("review")
+    : null;
+  const routeContent = (() => {
+    if (!appRuntime) return <p role="alert">工作台初始化失败，请刷新页面。</p>;
+
+    if (appRuntime.services.office && reviewId !== null) {
+      return <OfficeShell runtime={appRuntime} route="inbox" reviewId={reviewId} />;
     }
 
     if (appRuntime.services.office && officeRoutes.has(activeRoute.id)) {
       return <OfficeShell runtime={appRuntime} route={activeRoute.id} />;
-    }
-
-    if (activeRoute.id === "dashboard") {
-      return (
-        <DashboardPage
-          cache={appRuntime.auth.cache}
-          organizationId={organizationId}
-          service={appRuntime.services.dashboard}
-        />
-      );
-    }
-
-    if (activeRoute.id === "portal") {
-      return (
-        <PortalPage
-          cache={appRuntime.auth.cache}
-          organizationId={organizationId}
-          service={appRuntime.services.enterprise}
-        />
-      );
     }
 
     if (activeRoute.id === "chat") {
@@ -135,17 +119,19 @@ export function App({ pathname = "/", runtime }: AppProps) {
       );
     }
 
-    return <LegacyWorkspaceHost routeId={activeRoute.id} />;
+    return <p role="alert">当前应用暂不可用。</p>;
   })();
 
   return (
     <div
       role="application"
-      aria-label="星纪云1.0"
+      aria-label="衡序"
       data-entry="react-route-shell"
       data-active-route={activeRoute.id}
     >
-      {routeContent}
+      {appRuntime?.services.office && !officeRoutes.has(activeRoute.id) && reviewId === null ? (
+        <OfficeShell runtime={appRuntime} route={activeRoute.id}>{routeContent}</OfficeShell>
+      ) : routeContent}
     </div>
   );
 }

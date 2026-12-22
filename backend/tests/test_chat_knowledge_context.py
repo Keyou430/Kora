@@ -27,8 +27,6 @@ from app.schemas.knowledge import KnowledgeCitation
 from app.schemas.knowledge import KnowledgeRetrieveResponse
 from app.services.chat_context import build_chat_context, resolve_knowledge_scope
 from app.services.fixed_knowledge import (
-    ENTERPRISE_CONTEXT,
-    ROLE_CONTEXT,
     fixed_context_by_id,
     fixed_contexts_for_username,
 )
@@ -67,7 +65,7 @@ def test_chat_context_uses_only_explicit_display_name() -> None:
         question="你好",
         citations=[],
         user_display_name="李明",
-        fixed_contexts=[(ROLE_CONTEXT.title, ROLE_CONTEXT.content)],
+        fixed_contexts=[("授权岗位", "示例职责")],
     )
     assert "当前用户显示名（仅用于称呼）：李明" in named.instructions
     assert "周敏" not in named.instructions
@@ -76,7 +74,7 @@ def test_chat_context_uses_only_explicit_display_name() -> None:
         question="你好",
         citations=[],
         user_display_name=None,
-        fixed_contexts=[(ROLE_CONTEXT.title, ROLE_CONTEXT.content)],
+        fixed_contexts=[("授权岗位", "示例职责")],
     )
     assert "称呼用户为“你”" in unnamed.instructions
     assert "周敏" not in unnamed.instructions
@@ -95,17 +93,17 @@ def test_fixed_enterprise_and_role_context_is_independent_from_ordinary_scope() 
         question="你好",
         citations=[],
         fixed_contexts=[
-            (ENTERPRISE_CONTEXT.title, ENTERPRISE_CONTEXT.content),
-            (ROLE_CONTEXT.title, ROLE_CONTEXT.content),
+            ("授权组织", "示例组织资料"),
+            ("授权岗位", "示例职责"),
         ],
     )
 
     assert "No ordinary knowledge excerpts were selected." in context.instructions
     assert "FIXED_ENTERPRISE_AND_ROLE_CONTEXT" in context.instructions
-    assert "云枢精密五金制造行业知识库" in context.instructions
-    assert "人事经理岗位资料" in context.instructions
-    assert "星纪云1.0的 AI 办事助手" in context.instructions
-    assert "当前服务于云枢精密五金" in context.instructions
+    assert "示例组织资料" in context.instructions
+    assert "示例职责" in context.instructions
+    assert "衡序的 AI 办事助手" in context.instructions
+    assert "不能假定公司、部门或岗位" in context.instructions
     assert "云枢企业知识助手" not in context.instructions
 
 
@@ -122,15 +120,10 @@ def test_transient_attachment_content_is_included_without_selecting_knowledge() 
     assert "五年人力资源管理经验" in context.instructions
 
 
-def test_fixed_contexts_are_code_owned_and_limited_to_demo_user() -> None:
-    contexts = fixed_contexts_for_username("phase_c_demo")
-
-    assert [item.id for item in contexts] == ["enterprise-profile", "role-profile"]
-    assert fixed_contexts_for_username("admin") == ()
-    assert fixed_context_by_id("phase_c_demo", "enterprise-profile") is ENTERPRISE_CONTEXT
-    assert fixed_context_by_id("phase_c_demo", "missing") is None
-    with pytest.raises(Exception):
-        ENTERPRISE_CONTEXT.title = "可修改资料"
+def test_fixed_contexts_do_not_inject_company_or_role_by_username() -> None:
+    for username in ("admin", "employee", "phase_c_demo"):
+        assert fixed_contexts_for_username(username) == ()
+        assert fixed_context_by_id(username, "enterprise-profile") is None
 
 
 def test_chat_context_rejects_storage_locator() -> None:

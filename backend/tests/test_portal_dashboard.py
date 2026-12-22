@@ -133,10 +133,10 @@ async def test_portal_and_dashboard_reject_guest_surface(client) -> None:
                 await db.commit()
 
 
-async def test_phase_c_demo_receives_hr_portal_and_dashboard_presentation(
+async def test_portal_never_substitutes_sample_company_for_username(
     client, admin_headers: dict[str, str]
 ) -> None:
-    demo_item_id: int | None = None
+    initial = (await client.get("/api/enterprise/portal", headers=admin_headers)).json()
     async with SessionLocal() as db:
         admin = await db.scalar(select(User).where(User.username == "admin"))
         assert admin is not None
@@ -144,80 +144,21 @@ async def test_phase_c_demo_receives_hr_portal_and_dashboard_presentation(
         await db.commit()
 
     try:
-        created_item = await client.post(
-            "/api/work-items",
-            headers=admin_headers,
-            json={
-                "title": "复核本月异常考勤",
-                "description": "核对两项异常记录",
-                "priority": "high",
-                "origin": "manual",
-            },
-        )
-        assert created_item.status_code == 201, created_item.text
-        demo_item_id = created_item.json()["id"]
-        created_reminder = await client.post(
-            "/api/reminders",
-            headers=admin_headers,
-            json={
-                "title": "新增招聘复试",
-                "description": "生产主管岗位复试",
-                "due_date": "2026-08-12T09:30:00+08:00",
-                "type": "one-time",
-                "notification_channel": "in-app",
-            },
-        )
-        assert created_reminder.status_code == 201, created_reminder.text
-
         portal = await client.get("/api/enterprise/portal", headers=admin_headers)
-        assert portal.status_code == 200, portal.text
-        portal_body = portal.json()
-        assert portal_body["company"]["name"] == "云枢精密五金"
-        assert portal_body["currentUser"]["name"] == "周敏"
-        assert portal_body["currentUser"]["department"] == "人力资源部"
-        assert portal_body["currentUser"]["position"] == "人事经理"
-        assert {item["name"] for item in portal_body["quickLinks"]} == {
-            "新员工入职手册", "培训系统", "绩效考核", "新人 FAQ",
-            "考勤与请假", "劳保用品申领", "员工档案", "安全培训",
+        assert portal.status_code == 200
+        body = portal.json()
+        assert body["company"] == initial["company"]
+        assert body["currentUser"]["name"] == "phase_c_demo"
+        assert body["quickLinks"] == initial["quickLinks"]
+        assert {link["url"] for link in body["quickLinks"]} == {
+            "/assistant", "/portal", "/organization", "/calendar",
         }
-        assert {item["title"] for item in portal_body["announcements"]} >= {
-            "月度安全培训安排", "考勤与请假制度提醒",
-            "本周招聘面试安排", "劳保用品发放通知",
-        }
-        matching_todo = next(
-            item for item in portal_body["todos"] if item["id"] == str(demo_item_id)
-        )
-        assert matching_todo["completed"] is False
-        completed_todo = await client.put(
-            f"/api/enterprise/portal/todos/{demo_item_id}",
-            headers=admin_headers,
-            json={"completed": True},
-        )
-        assert completed_todo.status_code == 200, completed_todo.text
-        assert completed_todo.json()["completed"] is True
-
         dashboard = await client.get("/api/dashboard", headers=admin_headers)
-        assert dashboard.status_code == 200, dashboard.text
-        dashboard_body = dashboard.json()
-        assert {item["label"] for item in dashboard_body["metrics"]} == {
-            "在岗人数", "招聘缺口", "新员工上岗周期", "月度离职率",
-            "考勤异常", "培训完成率", "安全培训覆盖率", "试用期转正情况",
-        }
-        assert {item["title"] for item in dashboard_body["pipelines"]} == {
-            "每周人力统计", "月度考勤汇总", "新员工培训提醒",
-            "安全培训巡检", "人员流失复盘", "岗位缺口分析",
-        }
-        assert {item["title"] for item in dashboard_body["calendarEvents"]} >= {
-            "招聘面试", "入职培训", "安全培训", "考勤提交", "劳保用品发放",
-            "新增招聘复试",
-        }
+        assert dashboard.status_code == 200
+        assert not any(str(row.get("id", "")).startswith("demo-") for row in dashboard.json()["todos"])
     finally:
-        if demo_item_id is not None:
-            await client.delete(
-                f"/api/work-items/{demo_item_id}", headers=admin_headers
-            )
         async with SessionLocal() as db:
-            demo = await db.scalar(select(User).where(User.username == "phase_c_demo"))
-            if demo is not None:
-                demo.username = "admin"
+            user = await db.scalar(select(User).where(User.username == "phase_c_demo"))
+            if user:
+                user.username = "admin"
                 await db.commit()

@@ -1,6 +1,6 @@
 # Kora · 衡序企业智能协同平台
 
-Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理督办、人事入转调离、请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径保留上游入口。
+Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/portal` 进入统一工作台，使用组织身份办理督办、人事入转调离、请假、人事证明、补签、通用申请、用印、报修、资产借用和费用报销。工作台同时提供项目协作、日程、知识检索、智能助手、业务统计和组织管理。根路径、`/dashboard` 和 `/workspace` 共用衡序工作台。知识库和报告页使用相同的登录会话和导航。
 
 ## 产品演示
 
@@ -45,10 +45,9 @@ Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/port
 |---|---|
 | 多人办公系统 | [前端](web-platform/) · [后端](backend/) · [部署](deploy/) |
 | 设计与实施 | [整合方案](docs/衡序企业智能协同平台-整合方案.md) · [技术设计](docs/衡序-技术设计详解.md) · [实施计划](docs/superpowers/plans/2026-12-13-hengxu-office-pilot.md) |
-| 离线交互演示 | [体验说明](preview/README.md) · [衡序工作台](preview/衡序工作台.html) |
 | 验收 | [试点验收报告](docs/衡序-试点验收报告.html) · [部署及回退手册](docs/office-pilot-runbook.md) |
 
-下载仓库后可用浏览器打开上述 HTML 文件。离线演示使用虚构数据，真实多人操作需按手册部署。
+按试点手册部署后，从 `/portal` 登录。接口响应头 `X-Request-ID` 可用于关联服务日志和业务审计。会话页会标注模拟回复，接入真实模型前请核对服务配置。
 
 ![统一办公工作台](docs/预览/统一集成/联调-1440-主管首页.png)
 
@@ -59,7 +58,7 @@ a single Docker Compose deployment entry point.
 
 ## Repository Layout
 
-- `web-platform/`: React, TypeScript, Vite, Arco Design frontend
+- `web-platform/`: React, TypeScript, Vite frontend
 - `backend/`: FastAPI, SQLAlchemy, Alembic, JWT/RBAC, compatibility mocks, and a pinned private Hermes HTTP boundary
 - `deploy/`: full-stack Compose, Nginx reverse proxy, environment template, and operations scripts
 

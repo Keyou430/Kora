@@ -6,7 +6,7 @@ import { getFreshnessNotice } from "../app/chatEvidence";
 import { renderSafeAssistantMarkdown } from "../security/safeMarkdown";
 import { asObject, errorStatus, readArray, readNumber, readString, type PageCache } from "./pageUtils";
 
-type ChatPageProps = { cache: PageCache; organizationId: number | null; pipeline: PipelineService; service: ChatService; stream: ChatStreamService };
+type ChatPageProps = { capabilities?: () => Promise<{model: boolean}>; cache: PageCache; organizationId: number | null; pipeline: PipelineService; service: ChatService; stream: ChatStreamService };
 type PageStatus = "loading" | "empty" | "error" | "forbidden" | "success";
 type Session = { id: string; title: string; createdAt: string; updatedAt: string };
 type WebSource = { url: string; title: string; published_at?: string; searched_at?: string; ordinal?: number };
@@ -71,7 +71,16 @@ function renderWebEvidence(message: Message) {
   return null;
 }
 
-export function ChatPage({ cache, organizationId, pipeline, service, stream }: ChatPageProps) {
+export function ChatPage({ cache, organizationId, pipeline, service, stream, capabilities }: ChatPageProps) {
+  const [simulated, setSimulated] = useState(false);
+  useEffect(() => {
+    let current = true;
+    if (capabilities) void capabilities().then(
+      (state) => { if (current) setSimulated(state.model === false); },
+      () => { if (current) setSimulated(false); },
+    );
+    return () => { current = false; };
+  }, [capabilities]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -218,13 +227,13 @@ export function ChatPage({ cache, organizationId, pipeline, service, stream }: C
   }
 
   return <main aria-labelledby="chat-title" className="page-view chat-page">
-    <header className="page-header"><div><h1 id="chat-title">会话</h1><p>与企业 AI 对话并查看历史消息。</p></div><button disabled={organizationId === null || actionPending !== null} onClick={() => void createSession()} type="button">新建会话</button></header>
+    <header className="page-header"><div><h1 id="chat-title">会话</h1><p>{simulated ? "演示模式 · 当前使用模拟回复，未接入真实模型。" : "与企业 AI 对话并查看历史消息。"}</p></div><button disabled={organizationId === null || actionPending !== null} onClick={() => void createSession()} type="button">新建会话</button></header>
     {errorMessage ? <p className="error-message" role="alert">{errorMessage}</p> : null}
     {status === "loading" ? <p>正在加载会话</p> : null}
     {status === "empty" ? <p>暂无会话，请新建一个会话。</p> : null}
     <section aria-label="会话工作台" className="chat-shell">
       <aside aria-label="会话列表"><h2>历史会话</h2>{sessions.length ? <ul>{sessions.map((session) => <li key={session.id}><button aria-pressed={selectedId === session.id} onClick={() => void selectSession(session.id)} type="button">{session.title}</button></li>)}</ul> : <p>暂无历史会话</p>}</aside>
-      <section aria-label="消息记录" className="chat-transcript"><h2>{sessions.find((session) => session.id === selectedId)?.title ?? "消息记录"}</h2>{messages.length ? messages.map((message, index) => { const previous = messages[index - 1]; const freshnessNotice = message.role === "assistant" && previous?.role === "user" ? getFreshnessNotice({ userContent: previous.content, answer: { content: message.content, status: message.status, webEvidence: message.webEvidence }, webSearchUsed: message.webSearchUsed, webSearchFailed: message.webSearchFailed }) : ""; return <article key={message.id} data-role={message.role}><strong>{message.role === "user" ? "我" : "AI"}</strong>{message.role === "assistant" ? <div dangerouslySetInnerHTML={{ __html: renderSafeAssistantMarkdown(message.content || (message.status === "streaming" ? "正在生成..." : "")) }} /> : <p>{message.content}</p>}{message.role === "assistant" ? renderPlatformAction(message.platformAction, () => void confirmPlatformAction(message.id), () => cancelPlatformAction(message.id)) : null}{message.role === "assistant" ? renderWebEvidence(message) : null}{freshnessNotice ? <div className="chat-evidence-notice" data-testid="freshness-evidence-notice" role="status">{freshnessNotice}</div> : null}{message.status && message.role === "assistant" ? <small>{message.status === "streaming" ? "生成中" : message.status === "completed" ? "已完成" : message.status === "interrupted" ? "已中断" : "失败"}</small> : null}{message.status && ["failed", "interrupted"].includes(message.status) ? <button onClick={() => void retryMessage(message)} type="button">重试</button> : null}</article>; }) : <p>选择会话后开始对话。</p>}</section>
+      <section aria-label="消息记录" className="chat-transcript"><h2>{sessions.find((session) => session.id === selectedId)?.title ?? "消息记录"}</h2>{messages.length ? messages.map((message, index) => { const previous = messages[index - 1]; const freshnessNotice = message.role === "assistant" && previous?.role === "user" ? getFreshnessNotice({ userContent: previous.content, answer: { content: message.content, status: message.status, webEvidence: message.webEvidence }, webSearchUsed: message.webSearchUsed, webSearchFailed: message.webSearchFailed }) : ""; return <article key={message.id} data-role={message.role}><strong>{message.role === "user" ? "我" : message.content.startsWith("Mock Hermes response to:") ? "AI · 模拟回复" : "AI"}</strong>{message.role === "assistant" ? <div dangerouslySetInnerHTML={{ __html: renderSafeAssistantMarkdown(message.content || (message.status === "streaming" ? "正在生成..." : "")) }} /> : <p>{message.content}</p>}{message.role === "assistant" ? renderPlatformAction(message.platformAction, () => void confirmPlatformAction(message.id), () => cancelPlatformAction(message.id)) : null}{message.role === "assistant" ? renderWebEvidence(message) : null}{freshnessNotice ? <div className="chat-evidence-notice" data-testid="freshness-evidence-notice" role="status">{freshnessNotice}</div> : null}{message.status && message.role === "assistant" ? <small>{message.status === "streaming" ? "生成中" : message.status === "completed" ? "已完成" : message.status === "interrupted" ? "已中断" : "失败"}</small> : null}{message.status && ["failed", "interrupted"].includes(message.status) ? <button onClick={() => void retryMessage(message)} type="button">重试</button> : null}</article>; }) : <p>{selectedId ? "发送第一条消息，开始对话。" : "选择会话后开始对话。"}</p>}</section>
     </section>
     <form aria-label="发送消息" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}><label htmlFor="chat-composer">消息</label><textarea disabled={!selectedId || sending} id="chat-composer" onChange={(event) => setComposer(event.currentTarget.value)} value={composer} /><button disabled={!selectedId || sending || !composer.trim()} type="submit">{sending ? "发送中" : "发送"}</button>{sending ? <button onClick={stopGeneration} type="button">停止</button> : null}</form>
   </main>;

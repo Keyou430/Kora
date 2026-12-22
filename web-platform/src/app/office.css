@@ -1,12 +1,6 @@
-body.react-route-active:has(.hx) #reactAppRoot {
-  padding: 0;
+#reactAppRoot {
   min-height: 100dvh;
   background: #f6f8fb;
-  position: relative;
-  z-index: 20;
-}
-body.react-route-active:has(.hx) > :not(#reactAppRoot):not(script) {
-  display: none;
 }
 .hx {
   --accent: #2458da;

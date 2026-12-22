@@ -1,13 +1,10 @@
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Organization, OrganizationMembership, Role, User
-from app.routers.portal import is_hr_demo
 from app.seed import DEFAULT_ROLE_PERMISSIONS
 
 
@@ -41,11 +38,6 @@ async def test_multiorg_context(client):
         assert {"office:apply", "office:review"} <= set(DEFAULT_ROLE_PERMISSIONS[name])
         assert ("office:reassign" in DEFAULT_ROLE_PERMISSIONS[name]) == (name == "admin")
     assert not any(p.startswith("office:") for p in DEFAULT_ROLE_PERMISSIONS["guest"])
-
-
-def test_production_has_no_mock_portal(monkeypatch):
-    monkeypatch.setattr(get_settings(), "app_env", "container")
-    assert not is_hr_demo(SimpleNamespace(user=SimpleNamespace(username="phase_c_demo")))
 
 
 def test_compose_requires_multiuser():
