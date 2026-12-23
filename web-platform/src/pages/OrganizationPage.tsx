@@ -15,6 +15,8 @@ import {
 import type { OfficeService } from "../api/services/officeService";
 import { Reassignments } from "./Reassignments";
 import { FlowDesigner } from "./FlowDesigner";
+import { useOfficeQuery } from "./officeHooks";
+import { Feedback, OfficeDialog } from "./officeUi";
 import { PasswordDialog } from "./PasswordDialog";
 import "./OrganizationPage.css";
 import type { UserRole } from "../api/services/usersService";
@@ -139,7 +141,7 @@ export function OrganizationPage({
 }: OrganizationPageProps) {
   // 访客通过邀请加入，内部员工入职时不切换成员类型。
   const internalRoles: UserRole[] = platformAdmin
-    ? ["user", "manager", "org_admin", "admin"]
+    ? ["user", "manager", "org_admin"]
     : ["user", "manager"];
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
@@ -268,7 +270,7 @@ export function OrganizationPage({
       </header>
       {runtime && canManage && viewModel && (
         <div className="hx-actions">
-          <a href="#new-member">新建用户</a>
+          {platformAdmin && <a href="#new-member">新建用户</a>}
           <a href="#member-list">管理成员</a>
           {platformAdmin && <a href="/access">设置角色权限</a>}
         </div>
@@ -552,6 +554,7 @@ export function OrganizationPage({
                           </label>
                           <button
                             type="button"
+                            disabled={person.role === "admin"}
                             onClick={() =>
                               void service
                                 .updateMember(person.membershipId, {
@@ -617,7 +620,7 @@ export function OrganizationPage({
       ) : null}
       {runtime && mayManage && organizationId ? <ApprovalSettings runtime={runtime} /> : null}
       {mayManage ? <RolePermissions service={service} /> : null}
-      {runtime && canManage && viewModel ? (
+      {runtime && platformAdmin && canManage && viewModel ? (
         <MemberEnrollment
           roles={internalRoles}
           runtime={runtime}
@@ -1037,13 +1040,30 @@ function RolePermissions({ service }: { service: OrganizationService }) {
   );
 }
 
+export function AccountEnrollment({runtime, close, onSaved}: {
+  runtime: AppRuntime; close: () => void; onSaved: () => Promise<void>;
+}) {
+  const service = runtime.services.organization;
+  const {value, error, reload} = useOfficeQuery(
+    useCallback(async () => mapOrganization(await service.getStructure()), [service]), false,
+  );
+  const [saving, setSaving] = useState(false);
+  return <OfficeDialog title="新建账号" onDismiss={() => { if (!saving) close(); }}>
+    {value ? <MemberEnrollment roles={["user", "manager", "org_admin"]} runtime={runtime}
+      service={service} viewModel={value} onSaved={onSaved} onPending={setSaving} /> :
+      <Feedback error={error} reload={reload} />}
+  </OfficeDialog>;
+}
+
 function MemberEnrollment({
   roles,
   runtime,
   service,
   viewModel,
   onSaved,
+  onPending,
 }: {
+  onPending?: (value: boolean) => void;
   roles: UserRole[];
   runtime: AppRuntime;
   service: OrganizationService;
@@ -1060,7 +1080,7 @@ function MemberEnrollment({
   );
   return (
     <section id="new-member" className="hx-card organization-enrollment" aria-label="新员工入职">
-      <h2>新员工入职</h2>
+      {!onPending && <h2>新员工入职</h2>}
       <p>创建新账号并加入当前组织。已有账号的资料保持不变。</p>
       <form
         className="hx-form"
@@ -1069,7 +1089,13 @@ function MemberEnrollment({
           const formElement = event.currentTarget;
           const form = new FormData(formElement);
           setMessage("");
+          const password = String(form.get("password"));
+          if (Array.from(password.trim()).length < 8 || new TextEncoder().encode(password).length > 72) {
+            setMessage("初始密码至少 8 个字符，且不超过 72 个 UTF-8 字节");
+            return;
+          }
           setPending(true);
+          onPending?.(true);
           void (async () => {
             let createdId = 0;
             try {
@@ -1077,7 +1103,7 @@ function MemberEnrollment({
                 username: String(form.get("username")).trim(),
                 display_name: String(form.get("display_name")).trim(),
                 email: String(form.get("email")).trim(),
-                password: String(form.get("password")),
+                password,
                 role: form.get("role") as UserRole,
               });
               const membershipId = readNumber(created.membership_id);
@@ -1106,6 +1132,7 @@ function MemberEnrollment({
               );
             } finally {
               setPending(false);
+              onPending?.(false);
             }
           })();
         }}
@@ -1129,6 +1156,7 @@ function MemberEnrollment({
             type="password"
             required
             minLength={8}
+            placeholder="至少 8 个字符"
             autoComplete="new-password"
           />
         </label>

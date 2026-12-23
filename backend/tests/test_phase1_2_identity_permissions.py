@@ -45,8 +45,8 @@ async def test_org_admin_http_guards_and_organization_approval_settings(client, 
     org_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     platform_admin = (await client.get("/api/auth/me", headers=admin_headers)).json()
 
-    # org_admin 可创建普通成员，但不能创建或分配平台管理员/组织管理员角色。
-    for role in ("admin", "org_admin"):
+    # 组织管理员仍可维护组织，但不能开通任何账号。
+    for role in ("admin", "org_admin", "user", "manager", "guest"):
         response = await client.post(
             "/api/users",
             headers=org_headers,
@@ -61,7 +61,7 @@ async def test_org_admin_http_guards_and_organization_approval_settings(client, 
 
     member = await client.post(
         "/api/users",
-        headers=org_headers,
+        headers=admin_headers,
         json={
             "username": "phase12-ordinary",
             "password": secrets.token_urlsafe(24),

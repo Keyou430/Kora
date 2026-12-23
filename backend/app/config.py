@@ -104,6 +104,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     single_user_mode: bool = False
     admin_username: str = "admin"
+    admin_login_ip: str | None = Field(default=None, min_length=1)
     admin_password: str = "admin123"
     admin_email: str = "admin@example.com"
 

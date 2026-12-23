@@ -682,6 +682,8 @@ async def update_member(
         raise HTTPException(status_code=404, detail="Organization member not found")
     role = await db.get(Role, member.role_id)
     member_user = await db.get(User, member.user_id)
+    if payload.role == "admin" and (role is None or role.name != "admin"):
+        raise HTTPException(403, "不能授予超级管理员角色")
     if context.role.name != "admin":
         # org_admin 只能管理普通成员，不得影响全局管理员或其他组织的管理员身份。
         if (role and role.name == "admin") or (

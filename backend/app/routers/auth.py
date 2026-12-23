@@ -1,14 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.auth.data_scope import effective_codes
-from app.auth.dependencies import CurrentOrganizationContext, OrganizationContext
+from app.auth.dependencies import CurrentOrganizationContext, OrganizationContext, check_admin_origin
 from app.auth.security import create_token, decode_token, verify_password
 from app.config import get_settings
 from app.database import get_db
@@ -154,7 +154,7 @@ def current_user_response(context: OrganizationContext) -> UserResponse:
     summary="Authenticate with a local platform account",
     responses={401: {"description": "Invalid username or password"}},
 )
-async def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
+async def login(payload: LoginRequest, db: DbSession, request: Request) -> TokenResponse:
     user = await db.scalar(select(User).where(User.username == payload.username))
     if (
         user is None
@@ -162,6 +162,7 @@ async def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
         or not verify_password(payload.password, user.password_hash)
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    check_admin_origin(request, user)
     membership = await preferred_login_membership(db, user)
     return await issue_token_pair(db, user.id, membership.organization_id, password_version=user.password_version)
 
@@ -172,17 +173,18 @@ async def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     summary="OAuth2 password-form token endpoint for Swagger UI",
 )
 async def oauth2_token(
-    form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession
+    form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession, request: Request
 ) -> TokenResponse:
     user = await db.scalar(select(User).where(User.username == form.username))
     if user is None or not user.is_active or not verify_password(form.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    check_admin_origin(request, user)
     membership = await preferred_login_membership(db, user)
     return await issue_token_pair(db, user.id, membership.organization_id, password_version=user.password_version)
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="Exchange a refresh token")
-async def refresh(payload: RefreshRequest, db: DbSession) -> TokenResponse:
+async def refresh(payload: RefreshRequest, db: DbSession, request: Request) -> TokenResponse:
     try:
         claims = decode_token(payload.refresh_token, "refresh")
     except ValueError as exc:
@@ -198,6 +200,7 @@ async def refresh(payload: RefreshRequest, db: DbSession) -> TokenResponse:
     user = await db.get(User, int(claims["sub"]))
     if user is None or not user.is_active or claims.get("pwd_ver", 0) != user.password_version:
         raise HTTPException(status_code=401, detail="Session expired")
+    check_admin_origin(request, user)
     membership = await db.scalar(
         active_membership_statement(user.id).where(
             OrganizationMembership.organization_id == organization_id

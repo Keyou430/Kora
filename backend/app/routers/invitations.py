@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import OrganizationContext, require_permission
+from app.auth.dependencies import OrganizationContext, check_admin_origin, require_permission
 from app.config import get_settings
 from app.database import get_db
 from app.models import (
@@ -136,6 +136,8 @@ async def list_invitations(
 async def create(
     payload: InvitationCreate, db: DbSession, context: InviteContext, _feature: GuestFeature
 ) -> InvitationCreatedResponse:
+    if context.role.name != "admin":
+        raise HTTPException(403, "仅超级管理员可邀请开户")
     require_approved_delivery_recipient(str(payload.email))
     invitation, token = await create_invitation(
         db,
@@ -189,6 +191,8 @@ async def regenerate(
         raise HTTPException(status_code=404, detail="Invitation not found")
     if invitation.accepted_at is not None:
         raise HTTPException(status_code=409, detail="Accepted invitation cannot be regenerated")
+    if context.role.name != "admin":
+        raise HTTPException(403, "仅超级管理员可重新签发邀请")
     require_approved_delivery_recipient(invitation.normalized_email)
     if as_utc(payload.token_expires_at) <= datetime.now(UTC):
         raise HTTPException(status_code=422, detail="token_expires_at must be in the future")
@@ -215,6 +219,8 @@ async def accept(
     if not invitation_accept_allowed(request.client.host if request.client else "unknown"):
         raise HTTPException(status_code=429, detail="Too many invitation attempts")
     current_user = await authenticated_user_from_bearer(db, authorization)
+    if current_user:
+        check_admin_origin(request, current_user)
     status, user, membership = await accept_invitation(
         db, payload=payload, authenticated_user=current_user
     )

@@ -112,6 +112,7 @@ export function App({ pathname = "/", runtime }: AppProps) {
     if (activeRoute.id === "users") {
       return (
         <UsersPage
+          runtime={appRuntime}
           cache={appRuntime.auth.cache}
           organizationId={organizationId}
           service={appRuntime.services.users}

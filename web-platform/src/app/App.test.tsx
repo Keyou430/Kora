@@ -325,7 +325,7 @@ describe("React app shell", () => {
     render(<App pathname="/users" runtime={createRuntime()} />);
 
     expect(
-      await screen.findByRole("heading", { name: "用户管理" }),
+      await screen.findByRole("heading", { name: "账号管理" }),
     ).toBeInTheDocument();
   });
 

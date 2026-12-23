@@ -15,6 +15,7 @@ export function PasswordDialog({runtime, userId, username, own, close}: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const minimum = own ? 1 : 8;
   const title = own ? "修改我的密码" : "重置密码";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -27,8 +28,8 @@ export function PasswordDialog({runtime, userId, username, own, close}: Props) {
       setError("两次输入的新密码不一致");
       return;
     }
-    if (password.trim().length < 12 || new TextEncoder().encode(password).length > 72) {
-      setError("新密码需至少 12 个字符，且不超过 72 个 UTF-8 字节");
+    if (Array.from(password.trim()).length < minimum || new TextEncoder().encode(password).length > 72) {
+      setError(own ? "密码不能为空，且不超过 72 个 UTF-8 字节" : "新密码需至少 8 个字符，且不超过 72 个 UTF-8 字节");
       return;
     }
     setPending(true);
@@ -65,9 +66,9 @@ export function PasswordDialog({runtime, userId, username, own, close}: Props) {
       </div> : <form className="hx-form" onSubmit={submit}>
         <p>正在为 <strong>{username}</strong> 设置新密码。保存后，该账号在所有设备上都需重新登录。</p>
         <label>当前管理员密码<input type="password" name="proof" required autoComplete="current-password" /></label>
-        <label>新密码<input type="password" name="password" minLength={12} required autoComplete="new-password" /></label>
-        <small>至少 12 个字符，UTF-8 编码不超过 72 字节。请通过安全渠道交付。</small>
-        <label>确认新密码<input type="password" name="confirm" minLength={12} required autoComplete="new-password" /></label>
+        <label>新密码<input type="password" name="password" minLength={minimum} required autoComplete="new-password" /></label>
+        <small>{own ? "超级管理员密码不能为空" : "至少 8 个字符"}，UTF-8 编码不超过 72 字节。</small>
+        <label>确认新密码<input type="password" name="confirm" minLength={minimum} required autoComplete="new-password" /></label>
         {error && <p role="alert">{error}</p>}
         <div className="hx-actions">
           <button type="button" disabled={pending} onClick={dismiss}>取消</button>

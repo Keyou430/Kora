@@ -28,7 +28,7 @@ const navigationGroups = [
   { label: "个人办公", ids: ["portal", "inbox", "office", "messages"] },
   { label: "业务与协作", ids: ["services", "projects", "calendar", "insights"] },
   { label: "知识与助手", ids: ["library", "assistant", "chat"] },
-  { label: "管理", ids: ["organization", "systems", "access"] },
+  { label: "管理", ids: ["users", "organization", "systems", "access"] },
 ];
 
 type Props = { runtime: AppRuntime; route: string; reviewId?: string; children?: ReactNode };
@@ -132,6 +132,7 @@ function Workspace({ runtime, route, user, reviewId, children }: Props & { user:
     label,
     links: ids.flatMap(id => appRoutes.filter(r => {
       if (r.id !== id || (!officeAllowed && id !== "chat")) return false;
+      if (id === "users" && role !== "admin") return false;
       if (id === "systems" || id === "access") return specialLinks.includes(id);
       return r.permissions.every(permission => user.permissions.includes(permission));
     })),

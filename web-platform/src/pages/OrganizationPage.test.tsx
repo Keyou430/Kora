@@ -258,10 +258,10 @@ describe("OrganizationPage", () => {
 it("入职时仅允许选择有可用职位的部门", async () => {
   const runtime = {
     services: { audit: { listAuditEvents: vi.fn().mockResolvedValue({ items: [] }) } },
-    auth: { client: { request: vi.fn().mockResolvedValue({ approval_levels: 1 }) } },
+    auth: { store: {getState:()=>({user:{id:2}})}, client: { request: vi.fn().mockResolvedValue({ approval_levels: 1 }) } },
   } as unknown as AppRuntime;
   render(<OrganizationPage service={createService()} cache={createCache()}
-    organizationId={7} canManage runtime={runtime} />);
+    organizationId={7} canManage platformAdmin runtime={runtime} />);
   const form = within(await screen.findByRole("region", { name: "新员工入职" }));
   const submit = form.getByRole("button", { name: "创建并加入组织" });
   const user = userEvent.setup();
@@ -298,7 +298,8 @@ it("只给超级管理员显示重置入口，使用账号 ID 而非成员编号
   } as unknown as AppRuntime;
   const props = {service:createService(), cache:createCache(), organizationId:7, runtime, canManage:true};
   const page = render(<OrganizationPage {...props}/>);
-  await screen.findByText("新员工入职");
+  await screen.findByLabelText("组织成员");
+  expect(screen.queryByText("新员工入职")).toBeNull();
   expect(screen.queryByText("重置密码")).toBeNull();
   page.rerender(<OrganizationPage {...props} platformAdmin/>);
   const user = userEvent.setup();

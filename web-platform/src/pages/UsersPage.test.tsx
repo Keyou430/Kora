@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { UsersService } from "../api/services/usersService";
+import type { AppRuntime } from "../app/appRuntime";
 import { UsersPage } from "./UsersPage";
 
 function createCache() {
@@ -55,7 +56,7 @@ describe("UsersPage", () => {
     render(<UsersPage cache={cache} organizationId={7} service={service} />);
 
     expect(screen.getByText("正在加载用户列表")).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "用户管理" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "账号管理" })).toBeInTheDocument();
     expect(await screen.findByText("Keyou430")).toBeInTheDocument();
     expect(screen.getByText("keyou@example.com")).toBeInTheDocument();
     expect(screen.getByText("user")).toBeInTheDocument();
@@ -92,10 +93,10 @@ describe("UsersPage", () => {
     const service = createService();
     const user = userEvent.setup();
 
-    render(<UsersPage cache={cache} organizationId={7} service={service} />);
+    render(<UsersPage role="admin" cache={cache} organizationId={7} service={service} />);
 
     const row = await screen.findByRole("row", { name: /Keyou430/ });
-    await user.click(within(row).getByRole("button", { name: "设为 manager" }));
+    await user.click(within(row).getByRole("button", { name: "设为主管" }));
 
     await waitFor(() =>
       expect(service.assignRoles).toHaveBeenCalledWith(5, { role: "manager" }),
@@ -113,7 +114,7 @@ describe("UsersPage", () => {
     });
     const user = userEvent.setup();
 
-    render(<UsersPage cache={createCache()} organizationId={7} service={service} />);
+    render(<UsersPage role="org_admin" cache={createCache()} organizationId={7} service={service} />);
 
     const row = await screen.findByRole("row", { name: /Keyou430/ });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -130,4 +131,29 @@ it("成员列表可访问第 21 位用户", async () => {
   render(<UsersPage cache={createCache()} organizationId={7} service={service}/>);
   await userEvent.click(await screen.findByText("下一页"));
   await waitFor(() => expect(service.listUsers).toHaveBeenCalledWith({page:2,page_size:20}));
+});
+
+it("超级管理员可以直接开户和改密，不能停用自己或新建其他超级管理员", async () => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const service = createService({listUsers:vi.fn().mockResolvedValue({
+    items:[createUser("admin"), {...createUser(),id:6,username:"member"}],total:2,page:1,page_size:20,
+  })});
+  const runtime = {services:{users:service,organization:{
+    getStructure:vi.fn().mockResolvedValue({organization_id:7,units:[],positions:[],people:[]}),
+  }}} as unknown as AppRuntime;
+  render(<UsersPage role="admin" currentUserId={5} runtime={runtime} service={service} cache={createCache()} organizationId={7} />);
+  const user = userEvent.setup();
+  const own = await screen.findByRole("row",{name:/Keyou430/});
+  expect(within(own).queryByText("停用账号")).toBeNull();
+  await user.click(within(own).getByText("修改我的密码"));
+  expect(screen.getByLabelText("新密码")).not.toHaveAttribute("minlength","8");
+  await user.click(screen.getByText("取消"));
+  await user.click(screen.getByText("重置密码"));
+  expect(screen.getByLabelText("新密码")).toHaveAttribute("minlength","8");
+  await user.click(screen.getByText("取消"));
+  await user.click(screen.getByRole("button",{name:"新建账号"}));
+  const form = within(await screen.findByRole("region",{name:"新员工入职"}));
+  expect(form.getByLabelText("初始密码")).toHaveAttribute("minlength","8");
+  expect(form.queryByRole("option",{name:"admin"})).toBeNull();
 });

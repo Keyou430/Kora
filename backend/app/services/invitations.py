@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.security import hash_password
+from app.auth.security import hash_password, validate_new_password
 from app.models import (
     KnowledgeAccessGrant,
     KnowledgeEntry,
@@ -200,6 +200,19 @@ async def accept_invitation(
             raise HTTPException(status_code=403, detail="Invitation account does not match")
         if payload.username is None or payload.password is None:
             raise HTTPException(status_code=422, detail="username and password are required")
+        # 历史邀请也要复核签发人的当前身份，防止降权后遗留链接继续开户。
+        issuer = await db.scalar(
+            select(OrganizationMembership.id)
+            .join(User, User.id == OrganizationMembership.user_id)
+            .join(Role, Role.id == OrganizationMembership.role_id)
+            .where(OrganizationMembership.organization_id == invitation.organization_id,
+                   OrganizationMembership.user_id == invitation.invited_by_user_id,
+                   OrganizationMembership.is_active.is_(True), User.is_active.is_(True),
+                   Role.name == "admin")
+        )
+        if issuer is None:
+            raise HTTPException(403, "请联系超级管理员重新邀请")
+        validate_new_password(payload.password)
         guest_role = await db.scalar(select(Role).where(Role.name == "guest"))
         if guest_role is None:
             raise HTTPException(status_code=503, detail="Guest role is unavailable")

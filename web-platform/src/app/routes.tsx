@@ -43,7 +43,7 @@ export const appRoutes: AppRoute[] = [
   },
   {
     id: "users",
-    label: "用户管理",
+    label: "账号管理",
     path: "/users",
     permissions: ["users:read"],
     status: "react-ready",

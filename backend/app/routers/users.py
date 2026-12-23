@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, require_permission
 from app.auth.data_scope import member_filter
-from app.auth.security import hash_password, verify_password
+from app.auth.security import hash_password, validate_new_password, verify_password
 from app.config import get_settings
 from app.database import get_db
 from app.models import OrganizationMembership, RefreshToken, Role, User
@@ -166,8 +166,9 @@ async def create_user(
     role = await db.scalar(select(Role).where(Role.name == payload.role))
     if role is None:
         raise HTTPException(status_code=400, detail="Unknown role")
-    if admin.role.name != "admin" and role.name not in {"manager", "user", "guest"}:
-        raise HTTPException(status_code=403, detail="Organization admins cannot create privileged roles")
+    if admin.role.name != "admin" or role.name == "admin":
+        raise HTTPException(403, "仅超级管理员可开户，不可新增超级管理员")
+    validate_new_password(payload.password)
     normalized_email = str(payload.email).strip().casefold()
     user = User(
         username=payload.username,
@@ -215,6 +216,9 @@ async def get_user(user_id: int, db: DbSession, context: UsersReadContext) -> Us
 
 def editable_changes(admin, user, membership, role, payload):
     changes = payload.model_dump(exclude_unset=True)
+    if role.name == "admin" or user.role.name == "admin" or user.username == get_settings().admin_username:
+        if "username" in changes and changes["username"] != user.username:
+            raise HTTPException(403, "超级管理员账号不可改名")
     if admin.role.name == "admin":
         return changes
     # 组织管理员只能改变本公司成员状态，不能写入跨组织共享的账号资料。
@@ -298,6 +302,8 @@ async def assign_role(
     role = await db.scalar(select(Role).where(Role.name == payload.role))
     if role is None:
         raise HTTPException(status_code=400, detail="Unknown role")
+    if role.name == "admin" and current_role.name != "admin":
+        raise HTTPException(403, "不能授予超级管理员角色")
     if admin.role.name != "admin" and (
         role.name not in {"manager", "user", "guest"}
         or current_role.name == "admin"
@@ -330,8 +336,7 @@ async def reset_password(
     password = payload.new_password.get_secret_value()
     if not proof or len(proof.encode()) > 72 or not verify_password(proof, admin.user.password_hash):
         raise HTTPException(403, "管理员密码不正确")
-    if len(password.strip()) < 12 or len(password.encode()) > 72:
-        raise HTTPException(422, "新密码至少 12 个字符，且 UTF-8 编码不超过 72 字节")
+    validate_new_password(password, superadmin=user_id == admin.user_id)
 
     user, member, role = await get_user_membership_or_404(
         db, user_id, admin.organization_id, for_update=True, context=admin

@@ -54,3 +54,64 @@ async def test_password_reset_respects_account_boundaries(team, client):
     assert (await reset(2)).status_code == 403
     assert (await reset(4)).status_code == 204
     assert (await client.get("/api/auth/me", headers=team.headers[4])).status_code == 401
+
+
+async def test_only_superadmin_can_open_accounts_and_no_second_admin(team, client):
+    headers = team.headers[4]
+    payload = {"username": "other_admin", "email": "other_admin@example.com",
+               "role": "admin", "password": team.password}
+    assert (await client.post("/api/users", headers=headers, json=payload)).status_code == 403
+    assert (await client.put(f"/api/users/{team.users[1]}/roles", headers=headers,
+                             json={"role": "admin"})).status_code == 403
+    view = (await client.get("/api/organization/structure", headers=headers)).json()
+    res = await client.patch(f"/api/organization/members/{team.ids[1]}", headers=headers,
+                             json={"role": "admin", "expected_revision": view["revision"]})
+    assert res.status_code == 403
+    async with team.db() as db:
+        member = await db.get(OrganizationMembership, team.ids[1])
+        member.role_id = await db.scalar(select(Role.id).filter_by(name="org_admin"))
+        await db.commit()
+    assert (await client.post("/api/users", headers=team.headers[1],
+                              json={**payload, "role": "user"})).status_code == 403
+
+
+async def test_account_password_thresholds_and_fixed_admin_name(team, client):
+    headers = team.headers[4]
+    admin_id = team.users[4]
+    assert (await client.put(f"/api/users/{admin_id}", headers=headers,
+                             json={"username":"renamed"})).status_code == 403
+    url = f"/api/users/{team.users[3]}/reset-password"
+    for value, code in [("1234567 ", 422), ("字" * 25, 422), ("12345678", 204)]:
+        result = await client.post(url, headers=headers,
+                                   json={"admin_password":team.password, "new_password":value})
+        assert result.status_code == code
+    for value, code in [("   ", 422), ("short", 204)]:
+        result = await client.post(f"/api/users/{admin_id}/reset-password", headers=headers,
+                                   json={"admin_password":team.password, "new_password":value})
+        assert result.status_code == code
+
+
+async def test_new_account_password_boundaries(team, client):
+    payload = {"username": "new_employee", "email": "new_employee@example.com"}
+    for value, code in [("1234567 ", 422), ("字" * 25, 422), ("12345678", 201)]:
+        result = await client.post("/api/users", headers=team.headers[4],
+                                   json={**payload, "password":value})
+        assert result.status_code == code
+
+
+async def test_admin_source_is_enforced_on_each_auth_path(team, client, monkeypatch):
+    from app.config import get_settings
+
+    account = {"username": "operator", "password": team.password}
+    allowed = (await client.post("/api/auth/login", json=account)).json()
+    monkeypatch.setattr(get_settings(), "admin_login_ip", "192.0.2.42", raising=False)
+    spoofed = {"X-Forwarded-For": "192.0.2.42", "X-Real-IP": "192.0.2.42"}
+    assert (await client.post("/api/auth/login", json=account, headers=spoofed)).status_code == 403
+    assert (await client.post("/api/auth/token", data=account, headers=spoofed)).status_code == 403
+    assert (await client.get("/api/auth/me", headers=team.headers[4])).status_code == 403
+    refresh = {"refresh_token":allowed["refresh_token"]}
+    assert (await client.post("/api/auth/refresh", json=refresh)).status_code == 403
+    employee = {**account, "username":"employee"}
+    assert (await client.post("/api/auth/login", json=employee)).status_code == 200
+    monkeypatch.setattr(get_settings(), "admin_login_ip", "127.0.0.1")
+    assert (await client.post("/api/auth/login", json=account)).status_code == 200

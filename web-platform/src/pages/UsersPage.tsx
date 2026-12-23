@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AppRuntime } from "../app/appRuntime";
+import { PasswordDialog } from "./PasswordDialog";
+import { AccountEnrollment } from "./OrganizationPage";
 import type { UsersService, UserListResponse } from "../api/services/usersService";
 import {
   asObject,
@@ -13,6 +16,7 @@ type UsersPageProps = {
   cache: PageCache;
   organizationId: number | null;
   service: UsersService;
+  runtime?: AppRuntime;
   role?: string;
   currentUserId?: number;
 };
@@ -64,7 +68,7 @@ function messageForError(error: unknown) {
   return "用户列表加载失败";
 }
 
-export function UsersPage({ cache, organizationId, service, role, currentUserId }: UsersPageProps) {
+export function UsersPage({ cache, organizationId, service, runtime, role, currentUserId }: UsersPageProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",
@@ -72,6 +76,8 @@ export function UsersPage({ cache, organizationId, service, role, currentUserId 
   const [viewModel, setViewModel] = useState<UsersViewModel | null>(null);
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const globalAccount = role === "admin";
   const action = globalAccount ? "停用账号" : "移出本组织";
   const cacheKey = useMemo(() => page === 1 ? ["users", "directory"] : ["users","directory",String(page)], [page]);
@@ -148,15 +154,16 @@ export function UsersPage({ cache, organizationId, service, role, currentUserId 
   }
 
   const canManage = organizationId !== null && status === "success" && !pending &&
-    (role === undefined || role === "admin" || role === "org_admin");
+    (globalAccount || role === "org_admin");
 
   return (
     <main aria-labelledby="users-title" className="page-view users-page">
       <header className="page-header">
         <div>
-          <h1 id="users-title">用户管理</h1>
-          <p>查看当前组织成员并管理角色。</p>
+          <h1 id="users-title">账号管理</h1>
+          <p>{globalAccount ? "开通成员账号、修改密码及管理登录状态。" : "查看当前组织成员及角色。"}</p>
         </div>
+        <div className="hx-actions">
         <button
           disabled={organizationId === null || status === "forbidden"}
           onClick={() => void refreshUsers()}
@@ -164,7 +171,18 @@ export function UsersPage({ cache, organizationId, service, role, currentUserId 
         >
           刷新用户列表
         </button>
+        {globalAccount && runtime && <button type="button" className="hx-primary"
+          disabled={pending || status === "loading" || status === "forbidden"}
+          onClick={() => setCreating(true)}>新建账号</button>}
+        </div>
       </header>
+      {globalAccount && runtime && creating && <AccountEnrollment runtime={runtime} close={() => setCreating(false)}
+        onSaved={async () => {
+          if (page === 1) await refreshUsers();
+          else { if (organizationId !== null) cache.invalidateOrganization(organizationId); setPage(1); }
+        }} />}
+      {globalAccount && runtime && resetTarget && <PasswordDialog runtime={runtime} userId={resetTarget.id}
+        username={resetTarget.username} own={resetTarget.id === currentUserId} close={() => setResetTarget(null)} />}
 
       {errorMessage ? (
         <p className="error-message" role="alert">
@@ -202,13 +220,19 @@ export function UsersPage({ cache, organizationId, service, role, currentUserId 
                       <td data-label="成员类型">{user.memberType}</td>
                       <td data-label="状态">{user.isActive ? "启用" : "停用"}</td>
                       <td data-label="操作">
-                        <button
-                          disabled={!canManage}
+                        {globalAccount && runtime && user.memberType === "internal" && user.isActive &&
+                          (user.role !== "admin" || user.id === currentUserId) &&
+                          <button type="button" disabled={!canManage} onClick={() => setResetTarget(user)}>
+                            {user.id === currentUserId ? "修改我的密码" : "重置密码"}
+                          </button>}
+                        {user.role !== "admin" && currentUserId !== user.id && <>
+                        {user.role === "user" && <button
+                          disabled={!canManage || !user.isActive}
                           onClick={() => void assignManager(user)}
                           type="button"
                         >
-                          设为 manager
-                        </button>
+                          设为主管
+                        </button>}
                         <button
                           aria-label={action + " " + user.username}
                           disabled={!canManage || !user.isActive || currentUserId === user.id}
@@ -217,6 +241,7 @@ export function UsersPage({ cache, organizationId, service, role, currentUserId 
                         >
                           {action}
                         </button>
+                        </> }
                       </td>
                     </tr>
                   ))}

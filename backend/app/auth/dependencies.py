@@ -43,7 +43,18 @@ async def get_token_claims(
 TokenClaims = Annotated[dict | None, Depends(get_token_claims)]
 
 
+def check_admin_origin(request: Request, user: User) -> None:
+    # 仅使用 ASGI 对端。生产入口由 Caddy 覆盖转发地址，Uvicorn 仅信任回环代理。
+    settings = get_settings()
+    if settings.admin_login_ip is None:
+        return
+    if user.role.name == "admin" or user.username == settings.admin_username:
+        if request.client is None or request.client.host != settings.admin_login_ip:
+            raise HTTPException(403, "仅允许从指定网络访问超级管理员账号")
+
+
 async def get_current_user(
+    request: Request,
     claims: TokenClaims,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
@@ -56,6 +67,7 @@ async def get_current_user(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Single-user account is not initialized",
             )
+        check_admin_origin(request, user)
         return user
 
     user = await db.scalar(select(User).where(User.id == int(claims["sub"])))
@@ -66,6 +78,7 @@ async def get_current_user(
             detail="Invalid or expired authentication credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    check_admin_origin(request, user)
     return user
 
 

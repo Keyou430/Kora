@@ -29,6 +29,7 @@ const paths: Record<string, string> = {
   systems:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7M17.5 14v7",
   access:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6",
   insights:"M3 3v18h18M8 16v-5M13 16V5M18 16V8",
+  users:"M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M19 6v6M16 9h6",
   organization:"M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z"
 };
 

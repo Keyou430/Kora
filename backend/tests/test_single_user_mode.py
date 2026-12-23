@@ -21,7 +21,7 @@ async def test_anonymous_request_uses_the_seeded_single_user_context(
     monkeypatch.setattr(
         dependencies,
         "get_settings",
-        lambda: SimpleNamespace(single_user_mode=True, admin_username="admin"),
+        lambda: Settings(single_user_mode=True, admin_username="admin"),
     )
     response = await client.get("/api/auth/me")
 

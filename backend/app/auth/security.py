@@ -1,12 +1,21 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from fastapi import HTTPException
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from app.config import get_settings
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def validate_new_password(password: str, *, superadmin: bool = False) -> None:
+    # bcrypt 只处理前 72 字节，拒绝超长值以免不同密码被静默截断。
+    if not password.strip() or len(password.encode()) > 72:
+        raise HTTPException(422, "密码不能为空，且 UTF-8 编码不超过 72 字节")
+    if not superadmin and len(password.strip()) < 8:
+        raise HTTPException(422, "密码至少 8 个字符")
 
 
 def hash_password(password: str) -> str:
