@@ -1,5 +1,5 @@
-import { useCallback, useState, type MouseEvent } from "react";
-import type { OfficeService } from "../api/services/officeService";
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import type { Inbox, OfficeService } from "../api/services/officeService";
 import { dateLabel, useCommand, useOfficeQuery } from "./officeHooks";
 import { Feedback, OfficeDialog } from "./officeUi";
 import { OfficeIcon } from "./OfficeIcon";
@@ -22,10 +22,32 @@ export function InboxPage({
       () => service.inbox(source, cursors.at(-1), compact ? 5 : 30),
       [source, cursors, service, compact],
     ),
+    true,
+    useCallback((page: Inbox) => {
+      // 只在新响应生效时回退一次，避免用旧空页连续跳过有记录的页面。
+      if (!page.items.length && page.total > 0)
+        move(current => current.length ? current.slice(0, -1) : current);
+    }, []),
   );
   const cmd = useCommand();
   const [review, setReview] = useState<number>();
   const [notice, setNotice] = useState("");
+  const list = useRef<HTMLElement>(null);
+  const resume = useRef<{ previous: typeof value; index: number; scroll: number } | null>(null);
+
+  // 审批成功后原行可能已移除。等新一页渲染后恢复原位置，避免焦点落回页面顶部。
+  useLayoutEffect(() => {
+    if (value && !value.items.length && value.total > 0) return;
+    const target = resume.current;
+    if (!target || !list.current || value === target.previous || (!value && !error)) return;
+    resume.current = null;
+    const items = Array.from(list.current.querySelectorAll<HTMLElement>(".hx-task"))
+      .filter(row => getComputedStyle(row).display !== "none");
+    const row = items[Math.min(target.index, items.length - 1)];
+    const next = row?.querySelector<HTMLElement>("a, button") ?? list.current.querySelector<HTMLElement>("select, .hx-all, button");
+    if (window.scrollY !== target.scroll) window.scrollTo(0, target.scroll);
+    (next ?? list.current).focus({ preventScroll: true });
+  }, [value, error]);
 
   // 只在普通点击审批单时就地办理。其他业务、组合键和新窗口继续走服务端提供的原链接。
   function openReview(event: MouseEvent<HTMLAnchorElement>) {
@@ -37,7 +59,7 @@ export function InboxPage({
     setReview(Number(match[1]));
   }
   return (
-    <section className={compact ? "hx-preview" : "hx-card hx-inbox"}>
+    <section ref={list} tabIndex={-1} className={compact ? "hx-preview" : "hx-card hx-inbox"}>
       {!compact && <div className="hx-title">
           <h2>待办中心 <span className="hx-count">{value?.total}</span></h2>
           <a href="/office?scope=handled">已办理</a>
@@ -58,11 +80,12 @@ export function InboxPage({
             ))}
           </select>
       </div>}
-      {notice && <output className="hx-success">{notice}</output>}
+      {notice && <output className="hx-success" role="status">{notice}</output>}
       {cmd.error && <p role="alert">{cmd.error}</p>}
+      {value && error && <p role="alert">更新失败，以下为上次加载的待办。<button onClick={reload}>重试</button></p>}
       {!value ? (
         <Feedback error={error} reload={reload} />
-      ) : !value.items.length ? (
+      ) : !value.items.length && value.total > 0 ? <p role="status">正在返回有记录的页面…</p> : !value.items.length ? (
         <p className="hx-empty"><OfficeIcon id="done"/>{source ? "该分类暂无待办" : "暂无待办"}</p>
       ) : (
         value.items.map(row => {
@@ -71,10 +94,10 @@ export function InboxPage({
           return (
             <div className="hx-row hx-task" key={row.source_type + row.source_id}>
               <div className="hx-task-body">
-                {action ? <a href={row.href} onClick={open}>{row.title}</a> : <b>{row.title}</b>}
+                {row.allowed_actions.includes("view") ? <a href={row.href} onClick={open}>{row.title}</a> : <b>{row.title}</b>}
                 <div>
                   <span className={"hx-tag " + row.source_type}>{labels[row.source_type]}</span>
-                  <small>{dateLabel(row.at)}</small>
+                  <small>{row.source_type === "reminder" && "到期 "}<time dateTime={row.at}>{dateLabel(row.at)}</time></small>
                 </div>
               </div>
               {action ? (
@@ -96,6 +119,8 @@ export function InboxPage({
       {review !== undefined && (
         <OfficeDialog drawer title="审批详情" onDismiss={() => setReview(undefined)}>
           <RequestDetail service={service} requestId={review} onDecided={message => {
+            const index = value?.items.findIndex(row => row.source_type === "approval" && row.href === "/office?requestId=" + review) ?? 0;
+            resume.current = { previous: value, index: Math.max(0, index), scroll: window.scrollY };
             setReview(current => current === review ? undefined : current);
             setNotice(message);
             reload();

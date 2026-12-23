@@ -6,6 +6,17 @@ import { templates } from "./businessTypes";
 import { TemplateList } from "./ApplicationPicker";
 import { OfficePage, RequestDetail } from "./OfficePage";
 
+it("撤权后即使旧详情仍允许审批，也不能再次提交", async () => {
+  const service = {
+    detail: vi.fn().mockResolvedValue({ id: 5, kind: "leave", steps: [], allowed_actions: ["approve"] }),
+    decide: vi.fn().mockRejectedValue({ status: 403 }),
+  } as unknown as OfficeService;
+  render(<RequestDetail service={service} requestId={5}/>);
+  fireEvent.click(await screen.findByRole("button", { name: "通过" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("没有操作权限");
+  expect(screen.queryByRole("button", { name: "通过" })).toBeNull();
+});
+
 it("prevents double decisions and preserves notes after a conflict", async () => {
   const detail = {
     id: 5,

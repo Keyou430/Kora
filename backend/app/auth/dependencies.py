@@ -59,7 +59,8 @@ async def get_current_user(
         return user
 
     user = await db.scalar(select(User).where(User.id == int(claims["sub"])))
-    if user is None or not user.is_active:
+    # 上线前的令牌按版本 0 处理，只让已重置密码的账号重新登录。
+    if user is None or not user.is_active or claims.get("pwd_ver", 0) != user.password_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication credentials",

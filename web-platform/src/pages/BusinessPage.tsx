@@ -1,4 +1,4 @@
-import { submitAfterPreview } from "./flowPreview";
+import { useRequestSubmission } from "./flowPreview";
 import { useCallback, useLayoutEffect, useState, type FormEvent } from "react";
 import type { Fields, OfficeRequest, OfficeService } from "../api/services/officeService";
 import { cents, money, templates, ticketStates, type BusinessKind } from "./businessTypes";
@@ -70,6 +70,7 @@ export function BusinessForm({
   kind,
   original,
 }: Props & { kind: BusinessKind; original?: OfficeRequest }) {
+  const persistRequest = useRequestSubmission(service);
   const [draft, setDraft] = useState(original?.status === "draft" ? original : undefined);
   const [stale, setStale] = useState(false);
   const needsOptions = kind === "asset" || kind === "expense" || kind === "onboard" ||
@@ -105,12 +106,14 @@ export function BusinessForm({
     const reason = text(form, "reason");
     void cmd.run(
       async () => {
-        const row = draft
-          ? await service.editBusiness(draft, reason, input)
-          : await service.createBusiness(kind, reason, input, original?.id);
-        setDraft(row);
-        if (send && !(await submitAfterPreview(service,row))) return;
-        window.location.assign("/office?requestId=" + row.id);
+        const id = await persistRequest(send, [reason, input], async () => {
+          const row = draft
+            ? await service.editBusiness(draft, reason, input)
+            : await service.createBusiness(kind, reason, input, original?.id);
+          setDraft(row);
+          return row;
+        });
+        if (id !== null) window.location.assign("/office?requestId=" + id);
       },
       () => setStale(true),
     );
@@ -249,7 +252,7 @@ export function BusinessPage({ service, admin, canReassign }: Props) {
           ＋ {templates[createKind]}
         </a>}
       </div>
-      <div className="hx-tabs hx-register-tabs">
+      <div className="hx-tabs hx-register-tabs" role="navigation" aria-label="台账分类">
         {Object.entries(tabs).filter(([id]) => admin || id !== "monitor").map(([id, label]) => (
           <a key={id} href={"/services?tab=" + id} aria-current={tab === id ? "page" : undefined}>
             {label}

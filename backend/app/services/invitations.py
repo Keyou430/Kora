@@ -171,7 +171,9 @@ async def authenticated_user_from_bearer(
     except (ValueError, TypeError):
         return None
     user = await db.get(User, int(claims["sub"]))
-    return user if user is not None and user.is_active else None
+    if user is None or not user.is_active or claims.get("pwd_ver", 0) != user.password_version:
+        return None
+    return user
 
 
 async def accept_invitation(

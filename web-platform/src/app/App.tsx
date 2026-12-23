@@ -3,6 +3,7 @@ import type { AppRuntime } from "./appRuntime";
 import { OfficeShell } from "./OfficeShell";
 import { resolveRoute, officeRoutes } from "./routes";
 import { HermesPage } from "../pages/HermesPage";
+import { AcceptInvitation } from "../pages/AcceptInvitation";
 import { InvitationsPage } from "../pages/InvitationsPage";
 import { OrganizationPage } from "../pages/OrganizationPage";
 import { PipelinePage } from "../pages/PipelinePage";
@@ -38,6 +39,15 @@ export function App({ pathname = "/", runtime }: AppProps) {
     getOrganizationId,
   );
 
+  const canWriteKnowledge = useSyncExternalStore(
+    subscribe,
+    () => authStore?.getState().user?.permissions?.includes("knowledge:write") ?? false,
+    () => false,
+  );
+
+  if (pathname.replace(/\/+$/, "") === "/invitations/accept" && appRuntime) {
+    return <AcceptInvitation runtime={appRuntime} />;
+  }
   if (!activeRoute) {
     return (
       <main className="hx">
@@ -66,7 +76,7 @@ export function App({ pathname = "/", runtime }: AppProps) {
     }
 
     if (activeRoute.id === "knowledge") {
-      return <KnowledgePage cache={appRuntime.auth.cache} organizationId={organizationId} service={appRuntime.services.knowledge} />;
+      return <KnowledgePage canWrite={canWriteKnowledge} cache={appRuntime.auth.cache} organizationId={organizationId} service={appRuntime.services.knowledge} />;
     }
 
     if (activeRoute.id === "pipeline") {
@@ -105,6 +115,8 @@ export function App({ pathname = "/", runtime }: AppProps) {
           cache={appRuntime.auth.cache}
           organizationId={organizationId}
           service={appRuntime.services.users}
+          role={authStore?.getState().user?.role}
+          currentUserId={authStore?.getState().user?.id}
         />
       );
     }

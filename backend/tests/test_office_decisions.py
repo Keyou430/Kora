@@ -94,8 +94,8 @@ async def test_message_failure_rolls_back(team):
 
     event.listen(OfficeMessage, "before_insert", fail)
     try:
-        with pytest.raises(RuntimeError, match="模拟消息失败"):
-            await team.api(1, f"/requests/{r['id']}/decisions", decision(r))
+        result = await team.api(1, f"/requests/{r['id']}/decisions", decision(r), expect=500)
+        assert result["error"]["code"] == "internal_error"
     finally:
         event.remove(OfficeMessage, "before_insert", fail)
     assert (await team.api(0, f"/requests/{r['id']}"))["status"] == "processing"

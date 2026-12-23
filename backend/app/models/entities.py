@@ -90,6 +90,7 @@ class User(Base, TimestampMixin):
     username: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    password_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     normalized_email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), index=True)
@@ -695,6 +696,7 @@ class KnowledgeEntry(Base, TimestampMixin):
     __tablename__ = "knowledge_entries"
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_knowledge_entries_org_id"),
+        Index("uq_knowledge_upload", "organization_id", "user_id", "upload_id", unique=True),
         ForeignKeyConstraint(
             ["organization_id", "collection_id"],
             ["knowledge_collections.organization_id", "knowledge_collections.id"],
@@ -717,6 +719,7 @@ class KnowledgeEntry(Base, TimestampMixin):
     url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    upload_id: Mapped[str | None] = mapped_column(String(36))
     collection_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     visibility: Mapped[str] = mapped_column(String(30), default="private", index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", index=True)
@@ -902,6 +905,8 @@ class KnowledgeIngestionJob(Base, TimestampMixin):
     content_sha256: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), default="queued")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    claim_token: Mapped[str | None] = mapped_column(String(32))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     parser_version: Mapped[str] = mapped_column(String(50))
     embedding_model: Mapped[str] = mapped_column(String(100))
     embedding_dimension: Mapped[int] = mapped_column(Integer, default=1024)

@@ -9,22 +9,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import OrganizationMembership, PipelineRun, PipelineTask
 from app.routers.pipeline import draft_from_prompt
 from app.schemas.pipeline import PipelineDraftResponse
-from app.services.audit import record_audit
 from app.services.pipeline_executor import (
     PipelineTaskExecutor,
-    run_pipeline_run_now,
 )
-from app.services.pipeline_repository import PipelineRepository
-from app.services.pipeline_scheduler import CronExpressionError, next_cron_run
 
 
 _SCHEDULED_TASK_INTENT = re.compile(r"(?:创建|新建|建立|添加).{0,80}定时任务")

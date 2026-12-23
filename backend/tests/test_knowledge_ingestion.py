@@ -504,8 +504,9 @@ async def test_purge_preserves_archived_entry_when_private_object_delete_fails(
 
     archived = await client.delete(f"/api/knowledge/{entry_id}", headers=admin_headers)
     assert archived.status_code == 204
-    with pytest.raises(OSError, match="object delete failed"):
-        await client.delete(f"/api/knowledge/{entry_id}/purge", headers=admin_headers)
+    result = await client.delete(f"/api/knowledge/{entry_id}/purge", headers=admin_headers)
+    assert result.status_code == 500
+    assert result.json()["error"]["code"] == "internal_error"
 
     async with SessionLocal() as db:
         entry = await db.get(KnowledgeEntry, entry_id)

@@ -2,8 +2,6 @@
 
 **日期**：2026-08-23
 **执行者**：zcode；**审阅**：Codex
-**执行计划**：`docs/superpowers/plans/2026-08-22-phase1-decision-feishu-web-closure.md`
-**实现分支**：`codex/phase1-closure`（worktree `E:\My_Opjects\agent-platform-system-worktrees\phase1-closure`）
 **基点**：`24d9e89`（= `origin/codex/tuesday-single-user-acceptance`）
 **最终 HEAD**：`1bf88260a82e094d2c3ce5ff81cbd2ae23c8bd44`
 

@@ -56,6 +56,8 @@ async def test_transfer_is_internal_scoped_conserves_stock_and_replays_once(team
     returned = await team.api(4, "/supply/transfers", dict(payload,
         source_location_id=locations[1]["id"], target_location_id=locations[0]["id"], quantity=2),
         key="transfer-back-1", expect=201)
+    assert returned["source_balance"] == 0
+    assert returned["target_balance"] == batch["available"]
     restored = await team.api(4, f"/supply/batches/{batch['request_id']}/locations")
     assert not restored["needs_return"]
     assert sum(item["available"] for item in restored["items"]) == batch["available"]

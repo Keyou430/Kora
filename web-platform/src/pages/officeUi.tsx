@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { OfficeIcon } from "./OfficeIcon";
+import { permissionDenied } from "./officeHooks";
 
 export function OfficeDialog({ title, children, onDismiss, drawer = false }: Readonly<{
   title: string;
@@ -10,18 +11,22 @@ export function OfficeDialog({ title, children, onDismiss, drawer = false }: Rea
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const opener = document.activeElement;
     dialog.showModal();
     dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog className={drawer ? "hx-dialog hx-drawer" : "hx-dialog"} ref={ref}
       aria-label={title}
       onKeyDown={event => {
         // search 输入框默认先清空关键词，统一让 Esc 一次退出当前弹层。
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+        if (event.key === "Escape") {
           event.preventDefault();
-          onDismiss();
+          if (!event.nativeEvent.isComposing) onDismiss();
         }
       }}
       onCancel={event => { event.preventDefault(); onDismiss(); }}>
@@ -38,11 +43,11 @@ export function OfficeDialog({ title, children, onDismiss, drawer = false }: Rea
 
 export function Feedback({ error, reload }: { error: string; reload: () => void }) {
   return error ? (
-    <p role="alert">
-      {error} <button onClick={reload}>重试</button>
+    <p role="alert" className="hx-feedback">
+      {error} {error !== permissionDenied && <button type="button" onClick={reload}>重试</button>}
     </p>
   ) : (
-    <p>正在加载…</p>
+    <p role="status" className="hx-feedback">正在加载…</p>
   );
 }
 export function Pager({
@@ -56,12 +61,12 @@ export function Pager({
 }) {
   if (!offset && total <= 30) return null;
   return (
-    <div className="hx-actions">
-      <button disabled={!offset} onClick={() => change(offset - 30)}>
+    <div className="hx-actions hx-pager">
+      <button type="button" disabled={!offset} onClick={() => change(Math.max(0, offset - 30))}>
         上一页
       </button>
-      <span>共 {total} 条</span>
-      <button disabled={offset + 30 >= total} onClick={() => change(offset + 30)}>
+      <span role="status">{offset < total ? `${offset + 1}–${Math.min(total, offset + 30)}` : "0"} / {total}</span>
+      <button type="button" disabled={offset + 30 >= total} onClick={() => change(offset + 30)}>
         下一页
       </button>
     </div>

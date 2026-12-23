@@ -92,48 +92,66 @@ export function ChatPage({ cache, organizationId, pipeline, service, stream, cap
   const abortRef = useRef<AbortController | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const stopPromiseRef = useRef<Promise<unknown> | null>(null);
+  const historySequence = useRef<symbol | null>(null);
+  const sendingSession = useRef<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
   const cacheKey = useMemo(() => ["chat", "sessions"], []);
 
   const loadMessages = useCallback(async (sessionId: string) => {
-    const response = await service.getMessages(sessionId);
-    setMessages(items(response).map((value, index) => mapMessage(value, index)));
+    // 只允许最后选中的会话更新历史，包括迟到的失败响应。
+    const request = Symbol();
+    historySequence.current = request;
+    selectedIdRef.current = sessionId;
+    setSelectedId(sessionId);
+    setMessages([]);
+    setErrorMessage(null);
+    setStatus("loading");
+    try {
+      const response = await service.getMessages(sessionId);
+      if (request !== historySequence.current) return;
+      setMessages(items(response).map(mapMessage));
+      setStatus("success");
+    } catch (error) {
+      if (request !== historySequence.current) return;
+      setStatus("error");
+      setErrorMessage(messageForError(error));
+    }
   }, [service]);
   const loadSessions = useCallback(async () => {
     if (organizationId === null) { setStatus("forbidden"); setErrorMessage("没有会话访问权限"); return; }
+    const request = Symbol();
+    historySequence.current = request;
     setStatus("loading"); setErrorMessage(null);
     try {
       const cached = cache.get<Session[]>(organizationId, cacheKey);
       const next = cached ?? items(await service.listSessions({ surface: "agent" })).map((value, index) => mapSession(value, index));
+      if (request !== historySequence.current) return;
       if (!cached) cache.set(organizationId, cacheKey, next);
       setSessions(next);
       const currentSelectedId = selectedIdRef.current;
       const nextId = next.some((session) => session.id === currentSelectedId) ? currentSelectedId : next[0]?.id ?? null;
       selectedIdRef.current = nextId;
       setSelectedId(nextId);
-      if (nextId) await loadMessages(nextId);
+      if (nextId) return loadMessages(nextId);
       else setMessages([]);
       setStatus(next.length ? "success" : "empty");
-    } catch (error) { setStatus(errorStatus(error) === 403 ? "forbidden" : "error"); setErrorMessage(messageForError(error)); setSessions([]); setMessages([]); }
+    } catch (error) { if (request !== historySequence.current) return; setStatus(errorStatus(error) === 403 ? "forbidden" : "error"); setErrorMessage(messageForError(error)); setSessions([]); setMessages([]); }
   }, [cache, cacheKey, loadMessages, organizationId, service]);
-  useEffect(() => { const timer = window.setTimeout(() => void loadSessions(), 0); return () => window.clearTimeout(timer); }, [loadSessions]);
+  useEffect(() => { const timer = window.setTimeout(() => void loadSessions(), 0); return () => { window.clearTimeout(timer); historySequence.current = null; abortRef.current?.abort(); }; }, [loadSessions]);
 
-  async function selectSession(sessionId: string) {
-    selectedIdRef.current = sessionId;
-    setSelectedId(sessionId); setErrorMessage(null); setStatus("loading");
-    try { await loadMessages(sessionId); setStatus("success"); } catch (error) { setStatus("error"); setErrorMessage(messageForError(error)); }
-  }
   async function createSession() {
     setActionPending("create"); setErrorMessage(null);
     try {
       const created = mapSession(await service.createSession({ surface: "agent", title: "新会话" }), sessions.length);
+      historySequence.current = null;
       const next = [...sessions, created]; setSessions(next); selectedIdRef.current = created.id; setSelectedId(created.id); setMessages([]); setStatus("success");
       if (organizationId !== null) { cache.invalidateOrganization(organizationId); cache.set(organizationId, cacheKey, next); }
     } catch (error) { setErrorMessage(error instanceof Error ? error.message : "新建会话失败"); }
     finally { setActionPending(null); }
   }
   async function sendMessage(contentOverride?: string, clientMessageId?: string) {
-    const content = (contentOverride ?? composer).trim(); if (!content || !selectedId || sending) return;
+    const content = (contentOverride ?? composer).trim(); if (!content || !selectedId || sending || status !== "success") return;
+    sendingSession.current = selectedId;
     const userMessageId = clientMessageId ?? createClientMessageId();
     const assistant: Message = { id: `pending-${userMessageId}`, role: "assistant", content: "", status: "streaming" };
     setComposer(""); setSending(true); setErrorMessage(null); setMessages((current) => [...current, { id: `local-${userMessageId}`, role: "user", content, clientMessageId: userMessageId }, assistant]);
@@ -187,7 +205,7 @@ export function ChatPage({ cache, organizationId, pipeline, service, stream, cap
     }
   }
   function stopGeneration() {
-    const sessionId = selectedIdRef.current;
+    const sessionId = sendingSession.current;
     if (sessionId && !stopPromiseRef.current) {
       stopPromiseRef.current = service.stopRun(sessionId, activeRunIdRef.current || "active").catch(() => undefined);
     }
@@ -227,14 +245,14 @@ export function ChatPage({ cache, organizationId, pipeline, service, stream, cap
   }
 
   return <main aria-labelledby="chat-title" className="page-view chat-page">
-    <header className="page-header"><div><h1 id="chat-title">会话</h1><p>{simulated ? "演示模式 · 当前使用模拟回复，未接入真实模型。" : "与企业 AI 对话并查看历史消息。"}</p></div><button disabled={organizationId === null || actionPending !== null} onClick={() => void createSession()} type="button">新建会话</button></header>
+    <header className="page-header"><div><h1 id="chat-title">会话</h1><p>{simulated ? "演示模式 · 当前使用模拟回复，未接入真实模型。" : "与企业 AI 对话并查看历史消息。"}</p></div><button disabled={organizationId === null || actionPending !== null || sending} onClick={() => void createSession()} type="button">新建会话</button></header>
     {errorMessage ? <p className="error-message" role="alert">{errorMessage}</p> : null}
     {status === "loading" ? <p>正在加载会话</p> : null}
     {status === "empty" ? <p>暂无会话，请新建一个会话。</p> : null}
     <section aria-label="会话工作台" className="chat-shell">
-      <aside aria-label="会话列表"><h2>历史会话</h2>{sessions.length ? <ul>{sessions.map((session) => <li key={session.id}><button aria-pressed={selectedId === session.id} onClick={() => void selectSession(session.id)} type="button">{session.title}</button></li>)}</ul> : <p>暂无历史会话</p>}</aside>
+      <aside aria-label="会话列表"><h2>历史会话</h2>{sessions.length ? <ul>{sessions.map((session) => <li key={session.id}><button aria-pressed={selectedId === session.id} disabled={sending || actionPending !== null} onClick={() => void loadMessages(session.id)} type="button">{session.title}</button></li>)}</ul> : <p>暂无历史会话</p>}</aside>
       <section aria-label="消息记录" className="chat-transcript"><h2>{sessions.find((session) => session.id === selectedId)?.title ?? "消息记录"}</h2>{messages.length ? messages.map((message, index) => { const previous = messages[index - 1]; const freshnessNotice = message.role === "assistant" && previous?.role === "user" ? getFreshnessNotice({ userContent: previous.content, answer: { content: message.content, status: message.status, webEvidence: message.webEvidence }, webSearchUsed: message.webSearchUsed, webSearchFailed: message.webSearchFailed }) : ""; return <article key={message.id} data-role={message.role}><strong>{message.role === "user" ? "我" : message.content.startsWith("Mock Hermes response to:") ? "AI · 模拟回复" : "AI"}</strong>{message.role === "assistant" ? <div dangerouslySetInnerHTML={{ __html: renderSafeAssistantMarkdown(message.content || (message.status === "streaming" ? "正在生成..." : "")) }} /> : <p>{message.content}</p>}{message.role === "assistant" ? renderPlatformAction(message.platformAction, () => void confirmPlatformAction(message.id), () => cancelPlatformAction(message.id)) : null}{message.role === "assistant" ? renderWebEvidence(message) : null}{freshnessNotice ? <div className="chat-evidence-notice" data-testid="freshness-evidence-notice" role="status">{freshnessNotice}</div> : null}{message.status && message.role === "assistant" ? <small>{message.status === "streaming" ? "生成中" : message.status === "completed" ? "已完成" : message.status === "interrupted" ? "已中断" : "失败"}</small> : null}{message.status && ["failed", "interrupted"].includes(message.status) ? <button onClick={() => void retryMessage(message)} type="button">重试</button> : null}</article>; }) : <p>{selectedId ? "发送第一条消息，开始对话。" : "选择会话后开始对话。"}</p>}</section>
     </section>
-    <form aria-label="发送消息" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}><label htmlFor="chat-composer">消息</label><textarea disabled={!selectedId || sending} id="chat-composer" onChange={(event) => setComposer(event.currentTarget.value)} value={composer} /><button disabled={!selectedId || sending || !composer.trim()} type="submit">{sending ? "发送中" : "发送"}</button>{sending ? <button onClick={stopGeneration} type="button">停止</button> : null}</form>
+    <form aria-label="发送消息" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}><label htmlFor="chat-composer">消息</label><textarea disabled={status !== "success" || !selectedId || sending} id="chat-composer" onChange={(event) => setComposer(event.currentTarget.value)} value={composer} /><button disabled={status !== "success" || !selectedId || sending || !composer.trim()} type="submit">{sending ? "发送中" : "发送"}</button>{sending ? <button onClick={stopGeneration} type="button">停止</button> : null}</form>
   </main>;
 }

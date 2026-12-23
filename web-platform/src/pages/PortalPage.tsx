@@ -63,11 +63,11 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: Readonl
       <div className="hx-hero">
         <div>
           <h1>工作台</h1>
-          <small>{today.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}　{today.toLocaleDateString("zh-CN", { weekday: "long" })}</small>
+          <small><OfficeIcon id="calendar"/>{today.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}　{today.toLocaleDateString("zh-CN", { weekday: "long" })}</small>
         </div>
         <div className="hx-actions">
           <a href="/office?new=leave"><OfficeIcon id="leave"/>快速请假</a>
-          <button className="hx-primary" onClick={() => setCreating(true)}>
+          <button className="hx-primary" aria-haspopup="dialog" onClick={() => setCreating(true)}>
             <OfficeIcon id="plus"/>发起申请
           </button>
         </div>
@@ -84,16 +84,16 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: Readonl
             ? <InboxPage service={office} compact/>
             : <Progress key={view} service={office} scope={view}/>}
         </section>
-        <div className="hx-stack">
-          <section className="hx-card hx-services">
+        <aside className="hx-resources" aria-label="服务与公告">
+          <section className="hx-services">
             <div className="hx-title"><h2>常用服务</h2><a href="/office?scope=new">全部申请 <OfficeIcon id="arrow"/></a></div>
             <div className="hx-quick">
               {shortcuts.map(([icon, name, href]) =>
-                <a key={icon} href={href}><OfficeIcon id={icon}/>{name}</a>
+                <a key={icon} href={href}><span data-icon={icon}><OfficeIcon id={icon}/></span>{name}</a>
               )}
             </div>
           </section>
-          <section className="hx-card hx-announcements">
+          <section className="hx-announcements">
             <h2><OfficeIcon id="notice"/>企业公告</h2>
             {value ? <Announcements items={value}/> : <Feedback error={error} reload={reload}/>}
           </section>
@@ -103,7 +103,7 @@ function PilotHome({ office, service, showSystemsLink, showAccessLink }: Readonl
               {showAccessLink && <a href="/access"><OfficeIcon id="access"/>授权管理</a>}
             </section>
           )}
-        </div>
+        </aside>
       </div>
     </div>
   );

@@ -6,11 +6,13 @@ export function formText(data: FormData, key: string) {
   return typeof value === "string" ? value : "";
 }
 
+export const permissionDenied = "当前身份没有操作权限";
+
 export function officeError(e: unknown) {
   if (isConfigurationError(e)) return e instanceof Error ? e.message : "请联系管理员配置审批人";
   switch (errorStatus(e)) {
     case 403:
-      return "当前身份没有操作权限";
+      return permissionDenied;
     case 404:
       return "记录不存在或当前不可见";
     case 409:
@@ -44,7 +46,7 @@ export const states: Record<string, string> = {
 };
 
 // 组件按组织和成员重新挂载。清理函数忽略已切换视图的迟到响应。
-export function useOfficeQuery<T>(load: () => Promise<T>, autoRefresh = true) {
+export function useOfficeQuery<T>(load: () => Promise<T>, autoRefresh = true, onResult?: (data: T) => void) {
   const [value, set] = useState<T>();
   const [error, fail] = useState("");
   const [version, refresh] = useState(0);
@@ -60,6 +62,7 @@ export function useOfficeQuery<T>(load: () => Promise<T>, autoRefresh = true) {
           if (live && request === sequence) {
             fail("");
             set(data);
+            onResult?.(data);
           }
         })
         .catch((e) => {
@@ -81,7 +84,7 @@ export function useOfficeQuery<T>(load: () => Promise<T>, autoRefresh = true) {
       window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [load, version, autoRefresh]);
+  }, [load, version, autoRefresh, onResult]);
   return { value, error, reload: () => refresh((v) => v + 1) };
 }
 export function useCommand() {

@@ -16,23 +16,26 @@ export type CenterTab = keyof typeof groups;
 
 export function CenterRows({ rows }: Readonly<{ rows: CenterRow[] }>) {
   if (!rows.length) return <p>当前条件下没有可见单据。</p>;
-  return rows.map((row) => (
-    <article className="hx-step" key={row.id}>
-      <div className="hx-title">
-        <strong>{titleOf(row.kind)}</strong>
-        <span className="hx-tag">{stages[row.stage]}</span>
-      </div>
-      <div className="hx-title">
-        <span>{row.number}</span>
-        <small>{row.submitted_at ? dateLabel(row.submitted_at) : "尚未提交"}</small>
-      </div>
-      {row.related_id && <small>关联申请 #{row.related_id}</small>}
-      {row.can_view && <div className="hx-actions">
-        <a href={"/office?requestId=" + row.id}>查看详情</a>
-        <a href={"/services?tab=center&linked=" + row.id}>关联单据</a>
-      </div>}
-    </article>
-  ));
+  return (
+    <table className="hx-ledger" aria-label="业务单据">
+      <thead><tr>
+        {["业务类型", "单据编号", "办理进度", "提交时间", "操作"].map(label =>
+          <th scope="col" key={label}>{label}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(row => (
+        <tr key={row.id}>
+          <th scope="row">{titleOf(row.kind)}</th>
+          <td>{row.number}{row.related_id && <small>关联申请 #{row.related_id}</small>}</td>
+          <td><span className="hx-tag" data-status={row.stage}>{stages[row.stage]}</span></td>
+          <td>{row.submitted_at ? dateLabel(row.submitted_at) : "尚未提交"}</td>
+          <td>{row.can_view ? <div className="hx-actions">
+            <a href={"/office?requestId=" + row.id}>查看详情</a>
+            <a href={"/services?tab=center&linked=" + row.id}>关联单据</a>
+          </div> : <small>仅摘要</small>}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  );
 }
 
 function Inventory({ service }: Readonly<{ service: OfficeService }>) {

@@ -31,3 +31,22 @@ it("persists a non-leave request and retries on the same saved draft", async () 
   expect(createBusiness).toHaveBeenCalledOnce();
   expect(editBusiness).toHaveBeenCalledOnce();
 });
+
+it("提交结果未知时先核实原单，原版草稿使用同一提交参数", async () => {
+  const row = {id:12, version:1, status:"draft"};
+  const service = {
+    createBusiness:vi.fn().mockResolvedValue(row), editBusiness:vi.fn(),
+    detail:vi.fn().mockResolvedValue(row),
+    submit:vi.fn().mockRejectedValue(new Error("连接中断")),
+  } as unknown as OfficeService;
+  render(<BusinessForm kind="certificate" service={service}/>);
+  fireEvent.change(screen.getByLabelText("证明名称"),{target:{value:"在职证明"}});
+  fireEvent.change(screen.getByLabelText("申请事由"),{target:{value:"办证"}});
+  fireEvent.click(screen.getByText("提交申请"));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByText("提交申请"));
+  await waitFor(() => expect(service.submit).toHaveBeenCalledTimes(2));
+  expect(service.detail).toHaveBeenCalledWith(12);
+  expect(service.editBusiness).not.toHaveBeenCalled();
+  expect(service.createBusiness).toHaveBeenCalledOnce();
+});

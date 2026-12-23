@@ -55,3 +55,12 @@ describe("users service", () => {
     });
   });
 });
+
+it("重置只向指定用户路径发送一次 POST，不将密码写入地址", async () => {
+  const { client, request } = createClient();
+  const values = {admin_password: crypto.randomUUID(), new_password: crypto.randomUUID()};
+  await createUsersService(client).resetPassword(42, values);
+  expect(request).toHaveBeenCalledWith("/users/42/reset-password", {
+    method: "POST", body: values, skipRefresh: true,
+  });
+});

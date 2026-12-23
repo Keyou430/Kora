@@ -138,6 +138,9 @@ function Workspace({ runtime, route, user, reviewId, children }: Props & { user:
   })).filter(group => group.links.length);
   const canOpen = pageAllowed || groups.some(group => group.links.some(link => link.id === route));
   const hasMore = groups.length > 1;
+  // 项目、组织和报告等独立页面已有 main，外壳只为其余页面补齐主区域。
+  const needsMain = ["portal", "services", "insights", "office", "messages"].includes(route)
+    || (route === "inbox" && reviewId === undefined);
   function navigation(sheet = false) {
     return groups.map(({ label, links }) => (
       <div className="hx-nav-group" key={label} data-main={label === groups[0].label}>
@@ -211,7 +214,7 @@ function Workspace({ runtime, route, user, reviewId, children }: Props & { user:
           {menuOpen && <OfficeDialog title="全部应用" onDismiss={() => setMenuOpen(false)}>
             <div className="hx-all-apps">{navigation(true)}</div>
           </OfficeDialog>}
-          <div className="hx-content">
+          <div className="hx-content" role={needsMain ? "main" : undefined}>
           {!canOpen?<p role="alert">当前身份没有此应用的访问权限</p>:<>
           {page && <>
             <a href={route === "knowledge" ? "/library" : route === "pipeline" ? "/assistant" : "/portal"}>
@@ -287,5 +290,5 @@ function Counter({
       [source, service],
     ),
   );
-  return value ? <span className="hx-tag">{value}</span> : null;
+  return value ? <span className="hx-tag" title={String(value)}>{value > 99 ? "99+" : value}</span> : null;
 }

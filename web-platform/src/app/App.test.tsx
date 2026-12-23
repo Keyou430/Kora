@@ -342,3 +342,19 @@ describe("React app shell", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("工作台初始化失败");
   });
 });
+
+it("受邀者可在未登录时直接打开邮件并提交新账号", async () => {
+  const {default:userEvent} = await import("@testing-library/user-event");
+  const runtime = createRuntime();
+  runtime.services.invitations.acceptInvitation = vi.fn(async () => ({status:"accepted",organization_id:7}));
+  const token = "a".repeat(40);
+  history.replaceState(null, "", "/invitations/accept#token=" + token);
+  render(<App pathname="/invitations/accept" runtime={runtime} />);
+  expect(location.hash).toBe("");
+  await userEvent.type(screen.getByLabelText("账号"),"visitor");
+  await userEvent.type(screen.getByLabelText("密码"),"test-password");
+  await userEvent.click(screen.getByRole("button",{name:"接受邀请"}));
+  expect(await screen.findByText("已加入受邀组织")).toBeInTheDocument();
+  expect(runtime.services.invitations.acceptInvitation).toHaveBeenCalledWith({token,username:"visitor",password:"test-password"});
+  history.replaceState(null, "", "/");
+});

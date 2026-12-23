@@ -13,6 +13,8 @@ type UsersPageProps = {
   cache: PageCache;
   organizationId: number | null;
   service: UsersService;
+  role?: string;
+  currentUserId?: number;
 };
 
 type PageStatus = "loading" | "empty" | "error" | "forbidden" | "success";
@@ -62,13 +64,17 @@ function messageForError(error: unknown) {
   return "用户列表加载失败";
 }
 
-export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
+export function UsersPage({ cache, organizationId, service, role, currentUserId }: UsersPageProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",
   );
   const [viewModel, setViewModel] = useState<UsersViewModel | null>(null);
-  const cacheKey = useMemo(() => ["users", "directory"], []);
+  const [page, setPage] = useState(1);
+  const [pending, setPending] = useState(false);
+  const globalAccount = role === "admin";
+  const action = globalAccount ? "停用账号" : "移出本组织";
+  const cacheKey = useMemo(() => page === 1 ? ["users", "directory"] : ["users","directory",String(page)], [page]);
 
   const loadUsers = useCallback(async () => {
     if (organizationId === null) {
@@ -84,7 +90,8 @@ export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
       const cached = cache.get<UsersViewModel>(organizationId, cacheKey);
       const next =
         cached ??
-        mapUsers(await service.listUsers({ page: 1, page_size: 20 }));
+        mapUsers(await service.listUsers({ page, page_size: 20 }));
+      if (page > 1 && next.users.length === 0) { setPage(page - 1); return; }
       if (!cached) cache.set(organizationId, cacheKey, next);
       setViewModel(next);
       setStatus(next.users.length ? "success" : "empty");
@@ -93,7 +100,7 @@ export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
       setErrorMessage(messageForError(error));
       setViewModel(null);
     }
-  }, [cache, cacheKey, organizationId, service]);
+  }, [cache, cacheKey, organizationId, page, service]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -129,21 +136,19 @@ export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
     if (!viewModel || organizationId === null || status === "forbidden") return;
     setErrorMessage(null);
     try {
+      const scope = globalAccount ? "该账号将无法登录任何组织。" : "仅停用该成员在当前组织的身份。";
+      if (!window.confirm("确定" + action + "「" + user.username + "」？" + scope)) return;
+      setPending(true);
       await service.deleteUser(user.id);
-      cache.invalidateOrganization(organizationId);
-      setViewModel({
-        ...viewModel,
-        total: Math.max(0, viewModel.total - 1),
-        users: viewModel.users.filter((item) => item.id !== user.id),
-      });
-      setStatus(viewModel.users.length > 1 ? "success" : "empty");
+      await refreshUsers();
     } catch (error) {
       setStatus(errorStatus(error) === 403 ? "forbidden" : "error");
       setErrorMessage(messageForError(error));
-    }
+    } finally { setPending(false); }
   }
 
-  const canManage = organizationId !== null && status !== "forbidden" && viewModel !== null;
+  const canManage = organizationId !== null && status === "success" && !pending &&
+    (role === undefined || role === "admin" || role === "org_admin");
 
   return (
     <main aria-labelledby="users-title" className="page-view users-page">
@@ -205,12 +210,12 @@ export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
                           设为 manager
                         </button>
                         <button
-                          aria-label={`删除 ${user.username}`}
-                          disabled={!canManage}
+                          aria-label={action + " " + user.username}
+                          disabled={!canManage || !user.isActive || currentUserId === user.id}
                           onClick={() => void deleteUser(user)}
                           type="button"
                         >
-                          删除
+                          {action}
                         </button>
                       </td>
                     </tr>
@@ -219,6 +224,11 @@ export function UsersPage({ cache, organizationId, service }: UsersPageProps) {
               </table>
             </div>
           ) : null}
+          {viewModel.total > 20 && <div className="hx-actions">
+            <button disabled={page === 1 || pending || status === "loading"} onClick={() => setPage(page - 1)}>上一页</button>
+            <span>第 {page} 页，共 {Math.ceil(viewModel.total / 20)} 页</span>
+            <button disabled={page * 20 >= viewModel.total || pending || status === "loading"} onClick={() => setPage(page + 1)}>下一页</button>
+          </div>}
         </>
       ) : null}
     </main>

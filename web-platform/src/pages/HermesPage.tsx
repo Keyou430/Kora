@@ -26,6 +26,7 @@ type HermesProfileView = {
 };
 
 type HermesHealthView = {
+  detail: string;
   checkedAt: string;
   status: string;
 };
@@ -36,7 +37,7 @@ function mapProfile(value: unknown): HermesProfileView {
     capabilities: readArray(item.capabilities)
       .map((capability) => readString(capability))
       .filter(Boolean),
-    provider: readString(item.provider, "unknown"),
+    provider: readString(item.profile_name, readString(item.provider, "Hermes")),
     status: readString(item.status, readString(item.state, "unknown")),
     userId: readNumber(item.user_id, readNumber(item.userId)),
   };
@@ -45,8 +46,9 @@ function mapProfile(value: unknown): HermesProfileView {
 function mapHealth(value: unknown): HermesHealthView {
   const item = asObject(value);
   return {
-    checkedAt: readString(item.last_checked_at, readString(item.checkedAt, "未检查")),
-    status: readString(item.status, "unknown"),
+    detail: readString(item.detail),
+    checkedAt: readString(item.last_checked_at, new Date().toLocaleString("zh-CN")),
+    status: item.healthy === false ? "异常" : readString(item.status, "未知"),
   };
 }
 
@@ -64,20 +66,14 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
   );
   const [health, setHealth] = useState<HermesHealthView | null>(null);
   const [profile, setProfile] = useState<HermesProfileView | null>(null);
-  const [provider, setProvider] = useState("feishu");
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "idle",
   );
-  const [userId, setUserId] = useState("9");
+  const [userId, setUserId] = useState("");
   const profileCacheKey = useMemo(
     () => ["hermes", "profile", userId.trim()],
     [userId],
   );
-  const healthCacheKey = useMemo(
-    () => ["hermes", "health", userId.trim()],
-    [userId],
-  );
-
   function parseUserId() {
     const parsed = Number(userId);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -100,6 +96,8 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
 
   async function loadProfile(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+    if (status === "loading") return;
+    setProfile(null);
     const parsedUserId = ensureActionable();
     if (parsedUserId === null || organizationId === null) return;
 
@@ -120,11 +118,11 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
     const parsedUserId = ensureActionable();
     if (parsedUserId === null || organizationId === null) return;
 
+    setProfile(null);
     setStatus("loading");
     try {
       const next = mapProfile(
         await service.createProfile({
-          provider,
           user_id: parsedUserId,
         }),
       );
@@ -144,14 +142,7 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
 
     setStatus("loading");
     try {
-      const cached = organizationId
-        ? cache.get<HermesHealthView>(organizationId, healthCacheKey)
-        : undefined;
-      const next = cached ?? mapHealth(await service.getProfileHealth(parsedUserId));
-      if (!cached && organizationId) {
-        cache.set(organizationId, healthCacheKey, next);
-      }
-      setHealth(next);
+      setHealth(mapHealth(await service.getProfileHealth(parsedUserId)));
       setStatus("success");
     } catch (error) {
       setStatus(errorStatus(error) === 403 ? "forbidden" : "error");
@@ -161,11 +152,12 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
 
   async function deactivateProfile() {
     const parsedUserId = ensureActionable();
-    if (parsedUserId === null || organizationId === null) return;
-
+    if (!profile || profile.userId !== parsedUserId || organizationId === null) return;
+    if (!window.confirm("确认停用用户 " + profile.userId + " 的 Hermes Profile？")) return;
     setStatus("loading");
     try {
-      await service.deactivateProfile(parsedUserId);
+      await service.deactivateProfile(profile.userId);
+      setHealth(null);
       cache.invalidateOrganization(organizationId);
       setProfile((current) =>
         current && current.userId === parsedUserId
@@ -179,7 +171,7 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
     }
   }
 
-  const canManage = organizationId !== null && status !== "forbidden";
+  const canManage = organizationId !== null && status !== "forbidden" && status !== "loading";
 
   return (
     <main aria-labelledby="hermes-title" className="page-view hermes-page">
@@ -195,19 +187,15 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
         <input
           id="hermes-user-id"
           inputMode="numeric"
-          onChange={(event) => setUserId(event.currentTarget.value)}
+          disabled={status === "loading"}
+          onChange={(event) => {
+            setUserId(event.currentTarget.value);
+            setProfile(null);
+            setHealth(null);
+            setErrorMessage(null);
+          }}
           value={userId}
         />
-        <label htmlFor="hermes-provider">服务 Provider</label>
-        <select
-          id="hermes-provider"
-          onChange={(event) => setProvider(event.currentTarget.value)}
-          value={provider}
-        >
-          <option value="feishu">feishu</option>
-          <option value="dingtalk">dingtalk</option>
-          <option value="internal">internal</option>
-        </select>
         <button disabled={!canManage} type="submit">
           查看 Profile
         </button>
@@ -217,7 +205,7 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
         <button disabled={!canManage} onClick={() => void checkHealth()} type="button">
           健康检查
         </button>
-        <button disabled={!canManage} onClick={() => void deactivateProfile()} type="button">
+        <button disabled={!canManage || !profile || profile.userId !== parseUserId() || profile.status === "inactive"} onClick={() => void deactivateProfile()} type="button">
           停用 Profile
         </button>
       </form>
@@ -238,7 +226,7 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
               <dd>{profile.userId}</dd>
             </div>
             <div>
-              <dt>Provider</dt>
+              <dt>配置名称</dt>
               <dd>{profile.provider}</dd>
             </div>
             <div>
@@ -263,7 +251,8 @@ export function HermesPage({ cache, organizationId, service }: HermesPageProps) 
 
       {health ? (
         <section aria-label="Hermes 健康状态">
-          <h2>健康状态</h2>
+          <h2>配置健康状态</h2>
+          {health.detail && <p>{health.detail}</p>}
           <dl>
             <div>
               <dt>状态</dt>

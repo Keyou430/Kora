@@ -33,6 +33,7 @@ function createService(overrides: Partial<UsersService> = {}): UsersService {
   return {
     assignRoles: vi.fn(async () => createUser("manager")),
     createUser: vi.fn(),
+    resetPassword: vi.fn(),
     deleteUser: vi.fn(async () => undefined),
     getUser: vi.fn(),
     listUsers: vi.fn(async () => ({
@@ -115,9 +116,18 @@ describe("UsersPage", () => {
     render(<UsersPage cache={createCache()} organizationId={7} service={service} />);
 
     const row = await screen.findByRole("row", { name: /Keyou430/ });
-    await user.click(within(row).getByRole("button", { name: "删除 Keyou430" }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(within(row).getByRole("button", { name: "移出本组织 Keyou430" }));
+    confirm.mockRestore();
 
     expect(await screen.findByText("没有用户管理访问权限")).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "删除 Keyou430" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "移出本组织 Keyou430" })).toBeDisabled();
   });
+});
+
+it("成员列表可访问第 21 位用户", async () => {
+  const service = createService({listUsers:vi.fn().mockResolvedValue({items:[createUser()],total:21,page:1,page_size:20})});
+  render(<UsersPage cache={createCache()} organizationId={7} service={service}/>);
+  await userEvent.click(await screen.findByText("下一页"));
+  await waitFor(() => expect(service.listUsers).toHaveBeenCalledWith({page:2,page_size:20}));
 });

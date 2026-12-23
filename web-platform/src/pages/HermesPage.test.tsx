@@ -72,12 +72,11 @@ describe("HermesPage", () => {
 
     await user.clear(screen.getByLabelText("用户 ID"));
     await user.type(screen.getByLabelText("用户 ID"), "9");
-    await user.selectOptions(screen.getByLabelText("服务 Provider"), "feishu");
+    expect(screen.queryByLabelText("服务 Provider")).toBeNull();
     await user.click(screen.getByRole("button", { name: "创建 Profile" }));
 
     await waitFor(() =>
       expect(service.createProfile).toHaveBeenCalledWith({
-        provider: "feishu",
         user_id: 9,
       }),
     );
@@ -97,12 +96,24 @@ describe("HermesPage", () => {
     await user.click(screen.getByRole("button", { name: "健康检查" }));
     expect(await screen.findByText("healthy")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "停用 Profile" }));
+    const stop = screen.getByRole("button", { name: "停用 Profile" });
+    expect(stop).toBeDisabled();
+    await user.click(screen.getByText("查看 Profile"));
+    await screen.findByLabelText("Hermes Profile");
+    await user.clear(screen.getByLabelText("用户 ID"));
+    expect(stop).toBeDisabled();
+    expect(screen.queryByLabelText("Hermes Profile")).toBeNull();
+    await user.type(screen.getByLabelText("用户 ID"), "9");
+    await user.click(screen.getByText("查看 Profile"));
+    await screen.findByLabelText("Hermes Profile");
+    const confirm = vi.spyOn(window,"confirm").mockReturnValue(true);
+    await user.click(stop);
+    confirm.mockRestore();
     await waitFor(() => expect(service.deactivateProfile).toHaveBeenCalledWith(9));
     expect(cache.invalidateOrganization).toHaveBeenCalledWith(7);
   });
 
-  it("caches profile health by organization and user", async () => {
+  it("always fetches current profile health", async () => {
     const cache = createCache();
     cache.get.mockReturnValueOnce({
       checkedAt: "2026-08-14T08:00:00Z",
@@ -118,8 +129,8 @@ describe("HermesPage", () => {
     await user.click(screen.getByRole("button", { name: "健康检查" }));
 
     expect(await screen.findByText("healthy")).toBeInTheDocument();
-    expect(service.getProfileHealth).not.toHaveBeenCalled();
-    expect(cache.get).toHaveBeenCalledWith(7, ["hermes", "health", "9"]);
+    await user.click(screen.getByText("健康检查"));
+    expect(service.getProfileHealth).toHaveBeenCalledTimes(2);
   });
 
   it("fails closed when organization context is missing", async () => {

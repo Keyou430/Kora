@@ -54,6 +54,19 @@ function createService(
 }
 
 describe("PortalPage", () => {
+  it("优先显示个人事项，公告失败不阻塞申请和管理入口", async () => {
+    const office = officeService();
+    const service = createService({ getPortal: vi.fn().mockRejectedValue(new Error("offline")) });
+    render(<PortalPage organizationId={7} service={service} office={office} showSystemsLink />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("重试");
+    expect(screen.getByRole("button", { name: "待我处理" })).toHaveAttribute("aria-pressed", "true");
+    expect(office.inbox).toHaveBeenCalledWith("", undefined, 5);
+    expect(screen.getByRole("complementary", { name: "服务与公告" })).toContainElement(screen.getByText("常用服务"));
+    expect(screen.getByRole("link", { name: "子系统入口" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "授权管理" })).toBeNull();
+    expect(screen.getByRole("button", { name: "发起申请" })).toHaveAttribute("aria-haspopup", "dialog");
+  });
+
   it("keeps same-title announcements distinct when IDs are malformed", async () => {
     const data = await createService().getPortal();
     const announcements = [2, "notice-3", {}, null, ""].map(id => ({ id, title: "会议" }));

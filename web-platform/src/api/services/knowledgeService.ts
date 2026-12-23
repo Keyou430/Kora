@@ -3,7 +3,10 @@ import { appendQuery, type QueryValue } from "./serviceUtils";
 
 export type KnowledgeListQuery = Record<string, QueryValue>;
 export type KnowledgeOperationJobQuery = Record<string, QueryValue>;
-export type KnowledgeCreate = Record<string, unknown>;
+export type KnowledgeCreate = { title: string } & (
+  | { type: "workflow_result"; content: string }
+  | { type: "link"; url: string; content?: string }
+);
 export type KnowledgeUpdate = Record<string, unknown>;
 export type KnowledgeAccessUpdate = Record<string, unknown>;
 export type KnowledgeGrantCreate = Record<string, unknown>;
@@ -47,7 +50,7 @@ export type KnowledgeService = {
     request: KnowledgeGrantCreate,
   ): Promise<KnowledgeGrantResponse>;
   deleteCollection(collectionId: number): Promise<void>;
-  downloadEntry(entryId: number): Promise<unknown>;
+  downloadEntry(entryId: number): Promise<Blob>;
   getEntry(entryId: number): Promise<KnowledgeResponse>;
   getFixedContext(contextId: string): Promise<FixedKnowledgeContextResponse>;
   getIngestionStatus(entryId: number): Promise<KnowledgeIngestionResponse>;
@@ -142,7 +145,8 @@ export function createKnowledgeService(client: ApiClient): KnowledgeService {
       });
     },
     downloadEntry(entryId) {
-      return client.request<unknown>(`/knowledge/${entryId}/download`, {
+      return client.request<Blob>(`/knowledge/${entryId}/download`, {
+        responseType: "blob",
         headers: { Accept: "application/octet-stream" },
       });
     },

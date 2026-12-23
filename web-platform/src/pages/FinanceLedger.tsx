@@ -12,12 +12,19 @@ export function FinanceLedger({ service }: Props) {
   const [offset, setOffset] = useState(0);
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.financeLedger(offset, 30), [service, offset]),
+    true,
+    useCallback((page: Awaited<ReturnType<OfficeService["financeLedger"]>>) => {
+      if (page.offset && !page.items.length)
+        setOffset(Math.max(0, Math.floor((page.total - 1) / 30) * 30));
+    }, []),
   );
   if (!value) return <Feedback error={error} reload={reload} />;
+  if (value.offset && !value.items.length) return <p role="status">正在返回有记录的页面…</p>;
   const page = value;
   return (
     <section aria-label="报销明细台账">
       <div className="hx-title"><h2>报销明细台账</h2><a href="/services?tab=expense">查看费用预算</a></div>
+      {error && <p role="alert">更新失败，以下为上次加载的报销记录。<button onClick={reload}>重试</button></p>}
       <p>累计预占 {money(page.summary.reserved_cents)}　累计已核准 {money(page.summary.spent_cents)}</p>
       {page.summary.budget_cents !== null && <p>
         预算 {money(page.summary.budget_cents)}　可用 {money(page.summary.available_cents ?? 0)}

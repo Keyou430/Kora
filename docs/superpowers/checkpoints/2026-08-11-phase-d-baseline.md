@@ -4,7 +4,6 @@
 
 ## 执行边界
 
-- 唯一执行计划：`docs/superpowers/plans/2026-08-10-phase-d-memory-first-governance.md`。
 - 当前工作树 `E:\My_Opjects\agent-platform-system` 保持原状：`codex/frontend-replacement@5c29449`，计划文件有本地修改；未 pull、reset、checkout、clean、stage 或 commit。
 - 独立 backend worktree：`E:\My_Opjects\agent-platform-system-phase-d-memory`，分支 `codex/phase-d-memory`，从 `origin/main@25dbd67bc07138e37d11b4ae41ee9ca94021e181` 创建。
 - 计划同步是该分支首个独立边界提交：`e371ed9 docs(phase-d): sync memory governance execution plan`。提交前 staged allowlist 仅为计划文件；未夹带 PR #7、`web-platform/**`、`.superpowers/`、runtime、uploads、凭据或真实数据。

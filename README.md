@@ -12,26 +12,20 @@ Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/port
 
 ## 部署与验收
 
-- [V1.0 本地候选版里程碑计划与验收标准](docs/superpowers/plans/2026-12-17-kora-v1-milestones.md)
-- [M3 本地候选版验收通过 · 3a005e8 · 测试、截图、双 Sonar 与压测证据](docs/验收/Kora-V1-RC.md)
-- [M1 办公流程与权限修复](docs/验收/Kora-V1-M1.md) · [M2 四个子系统的业务单据与 Agent 对账](docs/验收/Kora-V1-M2.md)
-- [P4 并行与退回、消息回执、明细导出、库位调拨与百并发验收](docs/Kora-P4业务与流程验收.md)
+- [V1.0 本地候选版验收摘要](docs/验收/Kora-V1-RC.md) · [办公流程与权限](docs/验收/Kora-V1-M1.md) · [业务单据与 Agent 对账](docs/验收/Kora-V1-M2.md)
+- [P4 并行与退回、消息回执、明细导出、库位调拨](docs/Kora-P4业务与流程验收.md)
 - [P3 多轮办理、库存、人才与培训、流程监控、报表](docs/Kora-P3业务与流程验收.md)
 - [P2 业务中心、智能办理、招聘、培训、关怀、采购与运营分析](docs/Kora-P2业务与智能办理验收.md)
 - [P1 授权检查、督办、人事与财务台账的配置和本地复验](docs/Kora-P1业务与权限验收.md)
 - [Agent 工具授权和标准连接器](docs/Kora-Agent工具与连接器.md)
 - [授权管理、三维数据范围和 16 个子系统入口](docs/Kora-权限与子系统接入.md)
 - [公共流程接入与验收记录](docs/Kora-下一阶段验收记录.md) · [管理员配置与接入规则](docs/office-pilot-runbook.md#公共流程与本地复验) · [业务离线预演](docs/Kora-业务适配.md)
-- [第三轮待办优化与规模回归](docs/Kora-下一阶段验收记录.md#第三轮待办优化与规模回归)
-- [60 并发连接调度与多模板压测](docs/Kora-下一阶段验收记录.md#连接调度与多模板压测)
-- [模板积压与并发复测](docs/Kora-下一阶段验收记录.md#存量模板并发复测) · [隔离压测及 PostgreSQL 连接预算](docs/office-pilot-runbook.md#隔离验证)
-- [前期实施计划](docs/superpowers/plans/2026-12-14-kora-unified.md) 与 [接口、配置及联调记录](docs/Kora-统一集成与验收.md)
-- [桌面工作台](docs/预览/统一集成/联调-1440-主管首页.png) 与 [手机办事大厅](docs/预览/统一集成/联调-390-office.png)
+- [接口与配置](docs/Kora-统一集成与验收.md) · [隔离验证与 PostgreSQL 连接预算](docs/office-pilot-runbook.md#隔离验证)
 - [部署、验收及回退手册](docs/office-pilot-runbook.md) 供后续试点使用。本轮仅在本地隔离环境验证。外部模型和通知默认不启用。
 
 在独立试点环境准备 Docker Compose v2 和启用 pgvector 的 PostgreSQL。进入本仓库的 `deploy`，首次配置时复制 `.env.example` 为 `.env`，设置独立数据库、JWT、管理员和审计密钥，按手册核对备份与组织配置。确认 `SINGLE_USER_MODE=false` 后执行 `sh scripts/up.sh`。服务启动会升级数据库并同步默认角色。浏览器默认访问 [本地工作台](http://127.0.0.1:8080/portal)。
 
-回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。当前源码的数据库迁移版本为 `20261216_0038`。
+回退时先停止试点写入，保存新增流水和附件，切回上一版页面，在隔离库恢复并按组织对账。禁止直接用切换前快照覆盖现库。当前源码的数据库迁移版本为 `20261223_0040`。升级前暂停旧版索引进程，完成数据库备份及 `alembic upgrade head` 后再启动新版 API 和后台进程。0039 增加密码版本，0040 增加上传请求标识与索引领取租期。
 
 ## 管理员固定流程
 
@@ -44,12 +38,8 @@ Kora 面向多部门与分公司内部办公，基于 APS `60b0347`。从 `/port
 | 内容 | 入口 |
 |---|---|
 | 多人办公系统 | [前端](web-platform/) · [后端](backend/) · [部署](deploy/) |
-| 设计与实施 | [整合方案](docs/衡序企业智能协同平台-整合方案.md) · [技术设计](docs/衡序-技术设计详解.md) · [实施计划](docs/superpowers/plans/2026-12-13-hengxu-office-pilot.md) |
-| 验收 | [试点验收报告](docs/衡序-试点验收报告.html) · [部署及回退手册](docs/office-pilot-runbook.md) |
-
-按试点手册部署后，从 `/portal` 登录。接口响应头 `X-Request-ID` 可用于关联服务日志和业务审计。会话页会标注模拟回复，接入真实模型前请核对服务配置。
-
-![统一办公工作台](docs/预览/统一集成/联调-1440-主管首页.png)
+| 设计 | [整合方案](docs/衡序企业智能协同平台-整合方案.md) · [技术设计](docs/衡序-技术设计详解.md) |
+| 部署与验证 | [试点部署及回退手册](docs/office-pilot-runbook.md) · [本地验收摘要](docs/验收/Kora-V1-RC.md) |
 
 ## 上游 Hermes Enterprise Agent Platform
 

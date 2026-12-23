@@ -48,6 +48,7 @@ export type PipelineTask = {
 export type PipelineTaskDraft = Omit<PipelineTask, "id">;
 
 export type PipelineTaskListResponse = {
+  next_cursor?: number | null;
   items?: PipelineTask[];
 };
 

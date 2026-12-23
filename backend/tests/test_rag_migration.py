@@ -75,6 +75,8 @@ def test_rag_models_preserve_scope_and_sqlite_create_all() -> None:
             "content_sha256",
             "status",
             "attempts",
+            "claim_token",
+            "lease_until",
             "parser_version",
             "embedding_model",
             "embedding_dimension",

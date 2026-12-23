@@ -2,11 +2,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.data_scope import member_filter
@@ -181,6 +183,16 @@ def authorized_repository(
 async def knowledge_response(
     db: AsyncSession, entry: KnowledgeEntry, user_id: int
 ) -> dict[str, object]:
+    owner_user = await db.get(User, entry.user_id)
+    latest_job = await db.scalar(
+        select(KnowledgeIngestionJob)
+        .where(KnowledgeIngestionJob.knowledge_entry_id == entry.id)
+        .order_by(KnowledgeIngestionJob.created_at.desc(), KnowledgeIngestionJob.id.desc())
+    )
+    return entry_view(entry, user_id, owner_user, latest_job.status if latest_job else None)
+
+
+def entry_view(entry: KnowledgeEntry, user_id: int, owner_user: User | None, ingestion_status: str | None):
     is_owner = entry.user_id == user_id
     if is_owner:
         access_source = "owner"
@@ -188,12 +200,6 @@ async def knowledge_response(
         access_source = "organization"
     else:
         access_source = "grant"
-    owner_user = await db.get(User, entry.user_id)
-    latest_job = await db.scalar(
-        select(KnowledgeIngestionJob)
-        .where(KnowledgeIngestionJob.knowledge_entry_id == entry.id)
-        .order_by(KnowledgeIngestionJob.created_at.desc(), KnowledgeIngestionJob.id.desc())
-    )
     return {
         "id": entry.id,
         "type": entry.type,
@@ -211,7 +217,7 @@ async def knowledge_response(
         "visibility": entry.visibility,
         "enabled": entry.enabled,
         "access_source": access_source,
-        "ingestion_status": latest_job.status if latest_job is not None else None,
+        "ingestion_status": ingestion_status,
         "updated_at": entry.updated_at,
         "archived_at": entry.archived_at,
         "created_at": entry.created_at,
@@ -339,9 +345,16 @@ async def upload_entry(
     title: Annotated[str, Form(min_length=1, max_length=255)],
     collection_id: Annotated[int, Form(ge=1)],
     file: Annotated[UploadFile, File(description="Stored as-is; no parsing or OCR in MVP")],
+    upload_id: Annotated[UUID | None, Form()] = None,
 ) -> KnowledgeEntry:
     settings = get_settings()
     await scoped_collection(db, collection_id, context.organization_id)
+    org, owner = context.organization_id, user.id
+    lookup = select(KnowledgeEntry).filter_by(organization_id=org, user_id=owner, upload_id=str(upload_id))
+    if upload_id:
+        prior = await db.scalar(lookup)
+        if prior:
+            return await knowledge_response(db, prior, owner)
     safe_name = Path(file.filename or "upload.bin").name
     object_key = f"private/{uuid4().hex}-{safe_name}"
     storage = LocalPrivateObjectStorage(settings.upload_dir)
@@ -353,20 +366,31 @@ async def upload_entry(
         title=title,
         collection_id=collection_id,
         file_path=object_key,
+        upload_id=str(upload_id) if upload_id else None,
     )
-    db.add(entry)
-    await db.flush()
-    await record_audit(
-        db,
-        context.membership,
-        action="knowledge.upload",
-        resource_type="knowledge_entry",
-        resource_id=str(entry.id),
-    )
-    await db.commit()
-    await db.refresh(entry)
-    await enqueue_ingestion(db, entry, storage)
-    return await knowledge_response(db, entry, user.id)
+    # 索引任务与条目一次提交。回滚后只清理本次写入且未被提交的对象。
+    try:
+        db.add(entry)
+        await db.flush()
+        await record_audit(
+            db,
+            context.membership,
+            action="knowledge.upload",
+            resource_type="knowledge_entry",
+            resource_id=str(entry.id),
+        )
+        await enqueue_ingestion(db, entry, storage)
+    except Exception as exc:
+        await db.rollback()
+        committed = await db.scalar(select(KnowledgeEntry.id).filter_by(file_path=object_key))
+        if committed is None:
+            await storage.delete(object_key)
+        if upload_id and isinstance(exc, IntegrityError):
+            prior = await db.scalar(lookup)
+            if prior:
+                return await knowledge_response(db, prior, owner)
+        raise
+    return await knowledge_response(db, entry, owner)
 
 
 @router.get("", response_model=KnowledgeListResponse, summary="List knowledge entries")
@@ -383,57 +407,37 @@ async def list_entries(
 ) -> KnowledgeListResponse:
     if collection_id is not None:
         await scoped_collection(db, collection_id, context.organization_id)
-    if archived:
-        entries = list(
-            (
-                await db.scalars(
-                    select(KnowledgeEntry)
-                    .where(
-                        KnowledgeEntry.organization_id == context.organization_id,
-                        KnowledgeEntry.user_id == user.id,
-                        KnowledgeEntry.archived_at.is_not(None),
-                    )
-                    .order_by(KnowledgeEntry.archived_at.desc(), KnowledgeEntry.id.desc())
-                )
-            ).all()
-        )
-    else:
-        entries = await authorized_repository(db, user.id, context).list_visible()
+    # 先应用完整可见范围和筛选，再计数和分页。只读取当页的正文、作者与最近任务。
+    filters = [
+        KnowledgeEntry.organization_id == context.organization_id,
+        KnowledgeEntry.user_id == user.id,
+        KnowledgeEntry.archived_at.is_not(None),
+    ] if archived else list(authorized_repository(db, user.id, context).visible_predicate())
     if collection_id is not None:
-        entries = [entry for entry in entries if entry.collection_id == collection_id]
+        filters.append(KnowledgeEntry.collection_id == collection_id)
     if view == "mine":
-        entries = [entry for entry in entries if entry.user_id == user.id]
+        filters.append(KnowledgeEntry.user_id == user.id)
     elif view == "organization":
-        entries = [
-            entry
-            for entry in entries
-            if entry.user_id != user.id and entry.visibility == "organization_members"
-        ]
+        filters.extend([KnowledgeEntry.user_id != user.id, KnowledgeEntry.visibility == "organization_members"])
     elif view == "shared":
-        granted_ids = set(
-            (
-                await db.scalars(
-                    select(KnowledgeAccessGrant.knowledge_entry_id).where(
-                        KnowledgeAccessGrant.organization_id == context.organization_id,
-                        KnowledgeAccessGrant.grantee_membership_id == context.membership.id,
-                        KnowledgeAccessGrant.revoked_at.is_(None),
-                        or_(
-                            KnowledgeAccessGrant.expires_at.is_(None),
-                            KnowledgeAccessGrant.expires_at > datetime.now(UTC),
-                        ),
-                    )
-                )
-            ).all()
-        )
-        entries = [entry for entry in entries if entry.id in granted_ids]
+        grant = KnowledgeAccessGrant
+        filters.append(KnowledgeEntry.id.in_(select(grant.knowledge_entry_id).where(
+            grant.organization_id == context.organization_id,
+            grant.grantee_membership_id == context.membership.id,
+            grant.revoked_at.is_(None),
+            or_(grant.expires_at.is_(None), grant.expires_at > datetime.now(UTC)),
+        )))
     if type:
-        entries = [entry for entry in entries if entry.type == type]
-    total = len(entries)
-    start = (page - 1) * page_size
-    items = [
-        await knowledge_response(db, entry, user.id)
-        for entry in entries[start : start + page_size]
-    ]
+        filters.append(KnowledgeEntry.type == type)
+    total = await db.scalar(select(func.count(KnowledgeEntry.id)).where(*filters)) or 0
+    order = KnowledgeEntry.archived_at if archived else KnowledgeEntry.updated_at
+    job = KnowledgeIngestionJob
+    latest = (select(job.status).where(job.knowledge_entry_id == KnowledgeEntry.id)
+              .order_by(job.created_at.desc(), job.id.desc()).limit(1).correlate(KnowledgeEntry).scalar_subquery())
+    query = (select(KnowledgeEntry, User, latest).outerjoin(User, User.id == KnowledgeEntry.user_id)
+             .where(*filters).order_by(order.desc(), KnowledgeEntry.id.desc())
+             .offset((page - 1) * page_size).limit(page_size))
+    items = [entry_view(entry, user.id, owner, state) for entry, owner, state in await db.execute(query)]
     return KnowledgeListResponse(
         items=items,
         total=total,
@@ -878,7 +882,11 @@ async def download_entry(
     if entry is None or not entry.file_path:
         raise HTTPException(status_code=404, detail="Knowledge file not found")
     content = await LocalPrivateObjectStorage(get_settings().upload_dir).open_read(entry.file_path)
-    filename = Path(entry.title).name.replace('"', "").replace("\r", "").replace("\n", "")
+    filename = Path(entry.title.replace(chr(92), "/")).name.replace('"', "").replace("\r", "").replace("\n", "")
+    fallback = filename if filename.isascii() and filename.isprintable() else "download"
+    disposition = f'attachment; filename="{fallback or "download"}"'
+    if filename != fallback:
+        disposition += "; filename*=UTF-8''" + quote(filename, safe="")
     await record_audit(
         db,
         context.membership,
@@ -891,7 +899,7 @@ async def download_entry(
         content=content,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename or "download"}"',
+            "Content-Disposition": disposition,
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
@@ -939,7 +947,16 @@ async def update_entry(
     context: KnowledgeWriteContext,
 ) -> KnowledgeEntry:
     entry = await owned_entry(db, entry_id, user.id, context.organization_id)
-    for name, value in payload.model_dump(exclude_unset=True).items():
+    await db.refresh(entry, with_for_update=True)
+    changes = payload.model_dump(exclude_unset=True)
+    if "content" in changes and changes["content"] != entry.content and entry.type != "file":
+        # 正文改变即撤下旧索引，避免新版本处理期间继续引用过期制度。
+        await db.execute(update(KnowledgeIngestionJob).where(
+            KnowledgeIngestionJob.knowledge_entry_id == entry.id,
+            KnowledgeIngestionJob.status.in_(("ready", "queued", "processing", "cancel_requested")),
+        ).values(status="cancelled", claim_token=None))
+        await db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.knowledge_entry_id == entry.id))
+    for name, value in changes.items():
         setattr(entry, name, str(value) if name == "url" and value is not None else value)
     await record_audit(
         db,

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserResponse } from "../api/services/authService";
 import type { AppRuntime } from "../app/appRuntime";
 import { parseSseFrames } from "../api/services/chatStream";
 import "./WorkspaceTools.css";
 import type { Workflow } from "../api/services/officeService";
+import { Pager } from "./officeUi";
 import { FlowTimeline, TaskControls } from "./FlowProgress";
 type HandoverList = {
   fixed: boolean;
@@ -44,6 +45,14 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
   const memberId = user.membership_id;
   const canAssign = user.permissions.includes("org:admin");
   const [changes, setChanges] = useState<Record<string, string>>({});
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [projectError, setProjectError] = useState(false);
+  const [handoverError, setHandoverError] = useState(false);
+  const generation = useRef<symbol | null>(null);
+  const target = new URLSearchParams(window.location.search).get("id");
+  const linked = target && /^[1-9]\d*$/.test(target) ? target : null;
   const [rows, setRows] = useState<Row[]>([]);
   const [handovers, setHandovers] = useState<HandoverList>({ fixed: false, items: [] });
   const [projects, setProjects] = useState<Row[]>([]);
@@ -67,62 +76,71 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
   const [reportOutput, setReportOutput] = useState("");
 
   const load = useCallback(async () => {
+    const request = Symbol();
+    generation.current = request;
     setError("");
-    setRows([]);
-    setProjects([]);
-    setHandovers({ fixed: false, items: [] });
+    setLoading(true);
     if (org === null) {
       setError("请先选择组织");
+      setLoading(false);
       return;
     }
     try {
       if (section === "projects") {
-        const [p, w, r, m, h] = await Promise.all([
+        // 各区域独立处理失败。交接模板未知时禁止把交接任务当普通工作项办理。
+        const [projects, tasks, people, flows] = await Promise.allSettled([
           runtime.auth.client.request<unknown>("/api/projects?include_progress=true"),
           runtime.services.workItems.listWorkItems({}),
-          runtime.services.reminders.listReminders({}),
-          canAssign
-            ? runtime.services.organization.getStructure()
-            : Promise.resolve({
-                people: [
-                  {
-                    membership_id: memberId,
-                    display_name: "本人",
-                    member_type: "internal",
-                  },
-                ],
-              }),
+          canAssign ? runtime.services.organization.getStructure() : Promise.resolve({
+            people: [{membership_id: memberId, display_name: "本人", member_type: "internal"}],
+          }),
           runtime.auth.client.request<HandoverList>("/api/projects/handovers"),
         ]);
-        setHandovers(h);
-        const projectList = list(p),
-          workItems = list(w);
-        setProjects(projectList);
-        setRows([...workItems, ...list(r)]);
-        setMembers(
-          list(m.people).filter(
-            (person) => person.is_active !== false && person.account_active !== false,
-          ),
-        );
-      } else if (section === "calendar")
-        setRows(list(await runtime.services.reminders.listReminders({ limit: 30 })));
-      else if (section === "library")
-        setRows(list(await runtime.services.knowledge.listEntries({ page_size: 30 })));
-      else {
-        const [tasks, decisions] = await Promise.all([
+        if (request !== generation.current) return;
+        setProjectError(projects.status === "rejected");
+        setHandoverError(flows.status === "rejected");
+        setProjects(projects.status === "fulfilled" ? list(projects.value) : []);
+        setRows(tasks.status === "fulfilled" ? list(tasks.value) : []);
+        setHandovers(flows.status === "fulfilled" ? flows.value : {fixed:false, items:[]});
+        setMembers(people.status === "fulfilled" ? list(people.value.people).filter(
+          person => person.is_active !== false && person.account_active !== false,
+        ) : []);
+        const failed = [projects, tasks, people, flows].flatMap((result, index) =>
+          result.status === "rejected" ? [["项目", "工作项", "成员", "交接流程"][index]] : []);
+        if (failed.length) setError(failed.join("、") + "加载失败，请刷新重试");
+      } else if (section === "calendar" || section === "library") {
+        const result = section === "calendar"
+          ? await runtime.services.reminders.listReminders({limit:30, offset, reminder_id:linked ?? undefined})
+          : await runtime.services.knowledge.listEntries({page:offset / 30 + 1, page_size:30});
+        if (request !== generation.current) return;
+        const items = list(result);
+        if (!items.length && offset > 0) { setOffset(Math.max(0,offset-30)); return; }
+        setRows(items);
+        setTotal(Number(result.total ?? items.length));
+      } else {
+        const [tasks, decisions] = await Promise.allSettled([
           runtime.services.pipeline.listTasks({ limit: 10 }),
           runtime.services.pipeline.listDecisions(),
         ]);
-        setRows([...list(tasks), ...list(decisions)]);
+        if (request !== generation.current) return;
+        setRows([...(tasks.status === "fulfilled" ? list(tasks.value) : []),
+          ...(decisions.status === "fulfilled" ? list(decisions.value) : [])]);
+        if (tasks.status === "rejected" || decisions.status === "rejected")
+          setError("部分报告任务或审核记录加载失败，请刷新重试");
       }
     } catch (e) {
-      setError(err(e));
+      if (request === generation.current) { setRows([]); setTotal(0); setError(err(e)); }
+    } finally {
+      if (request === generation.current) setLoading(false);
     }
-  }, [org, runtime, section, canAssign, memberId]);
+  }, [org, runtime, section, canAssign, memberId, linked, offset]);
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
+    return () => { generation.current = null; window.clearTimeout(timer); };
   }, [load]);
+  useEffect(() => {
+    if (linked && !loading) document.getElementById("workspace-target")?.focus();
+  }, [linked, loading]);
 
   async function act(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -183,8 +201,9 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
   }
   async function createTaskFollowup(task: Row) {
     await act(async () => {
-      const dueDate = task.due_at
-        ? new Date(str(task, "due_at"))
+      const deadline = str(task, "due_at");
+      const dueDate = deadline
+        ? new Date(deadline)
         : new Date(Date.now() + 24 * 60 * 60 * 1000);
       await runtime.services.reminders.createReminder({
         title: `督办：${str(task, "title", "工作项")}`,
@@ -411,7 +430,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
             {section === "assistant"
               ? "AI 输出需要人工核对，不会自动提交或代审。"
               : section === "calendar"
-                ? "管理个人提醒，到期事项同步至待办中心。"
+                ? "未完成的提醒会同步至待办中心，时间为提醒到期时间。"
                 : section === "projects"
                   ? "跟进项目进度和个人任务。"
                   : "检索当前组织内有权查看的文档。"}
@@ -423,6 +442,10 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
       </header>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {linked && (section === "projects" || section === "calendar") && !loading && <>
+        {!error && !rows.some(row => String(row.id) === linked) && <p role="alert">该记录不存在或当前不可见。</p>}
+        <a href={section === "projects" ? "/projects" : "/calendar"}>查看全部记录</a>
+      </>}
       {org === null ? (
         <section className="hx-card">
           <p>当前没有可用组织身份。</p>
@@ -433,7 +456,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
           <section className="hx-card">
             <div className="hx-title">
               <h2>项目</h2>
-              <span>{projects.length} 个可见项目</span>
+              {!projectError && !loading && <span>{projects.length} 个可见项目</span>}
             </div>
             <div className="workspace-grid">
               {projects.map((p) => {
@@ -506,11 +529,14 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                     !handovers.items.some((h) => h.id === Number(r.id)),
                 )
                 .map((r) => (
-                  <article className="workspace-item" key={str(r, "id")}>
+                  <article className="workspace-item" key={str(r, "id")} tabIndex={-1}
+                    id={str(r,"id") === linked ? "workspace-target" : undefined}>
+                    {str(r,"description") && <p>{str(r,"description")}</p>}
+                    {str(r,"due_at") && <small>截止 {reminderTime(str(r,"due_at"))}</small>}
                     <strong>{str(r, "title")}</strong>
                     <span className="hx-tag">{taskLabels[str(r, "status", "pending")] ?? "未知状态"}</span>
                     <button
-                      disabled={busy || str(r, "status") === "completed"}
+                      disabled={busy || handoverError || !["pending","in_progress"].includes(str(r,"status")) || !user.permissions.includes("work_items:write")}
                       onClick={() =>
                         void act(() =>
                           runtime.services.workItems.updateWorkItemStatus(Number(r.id), {
@@ -521,7 +547,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                     >
                       完成 {str(r, "title")}
                     </button>
-                    <button disabled={busy} onClick={() => void createTaskFollowup(r)}>
+                    <button disabled={busy || str(r,"status") === "cancelled" || !user.permissions.includes("reminders:write")} onClick={() => void createTaskFollowup(r)}>
                       创建站内督办提醒
                     </button>
                   </article>
@@ -578,7 +604,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
                   onChange={(e) => setTaskDue(e.target.value)}
                 />
               </label>
-              <button type="submit" className="hx-primary" disabled={busy || !title.trim()}>
+              <button type="submit" className="hx-primary" disabled={busy || !title.trim() || handoverError || (!handovers.fixed && !members.length)}>
                 {projectId && handovers.fixed ? "发起项目交接" : "创建并指派"}
               </button>
             </form>
@@ -590,11 +616,13 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
           <h2>提醒与日程</h2>
           <div className="workspace-grid">
             {rows.map((r) => (
-              <article className="workspace-item" key={str(r, "id")}>
+              <article className="workspace-item" key={str(r, "id")} tabIndex={-1}
+                id={str(r,"id") === linked ? "workspace-target" : undefined}>
+                {str(r,"description") && <p>{str(r,"description")}</p>}
                 <strong>{str(r, "title")}</strong>
                 <small>{reminderTime(str(r, "due_date"))}</small>
                 <button
-                  disabled={busy || str(r, "status") === "completed"}
+                  disabled={busy || str(r, "status") === "completed" || !user.permissions.includes("reminders:write")}
                   onClick={() =>
                     void act(() => runtime.services.reminders.completeReminder(Number(r.id)))
                   }
@@ -604,6 +632,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
               </article>
             ))}
           </div>
+          <Pager offset={offset} total={total} change={setOffset} />
           <form
             className="hx-form workspace-form"
             onSubmit={(e) => {
@@ -671,8 +700,9 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
               </details>
             ))
           ) : (
-            <p>暂无可见文档</p>
+            !loading && !error && <p>暂无可见文档</p>
           )}
+          <Pager offset={offset} total={total} change={setOffset} />
         </section>
       )}
       {section === "assistant" && (
@@ -747,6 +777,7 @@ export function WorkspaceTools({ runtime, section, user }: Props) {
             <h2>报告生成与审核</h2>
             <p>报告目标将发给已配置的模型，确认草稿后才会创建任务。</p>
             <a href="/pipeline">报告任务与历史产物</a>
+            <small>此处显示最近 10 个报告任务，完整列表请进入报告任务与历史产物。</small>
             <label>
               报告目标
               <textarea value={reportPrompt} onChange={(e) => setReportPrompt(e.target.value)} />

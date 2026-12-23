@@ -2,18 +2,18 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import asc, desc, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrganizationContext, require_permission
 from app.auth.data_scope import member_filter
-from app.auth.security import hash_password
+from app.auth.security import hash_password, verify_password
 from app.config import get_settings
 from app.database import get_db
-from app.models import OrganizationMembership, Role, User
+from app.models import OrganizationMembership, RefreshToken, Role, User
 from app.schemas.auth import UserResponse
-from app.schemas.users import RoleAssignment, UserCreate, UserListResponse, UserUpdate
+from app.schemas.users import PasswordReset, RoleAssignment, UserCreate, UserListResponse, UserUpdate
 from app.services.audit import record_audit
 from app.services.hermes_manager import profile_manager
 from app.services.organization_structure import ensure_organization_structure
@@ -140,7 +140,7 @@ async def list_users(
         query = query.where(Role.name == role)
         count_query = count_query.where(Role.name == role)
     sort_column = getattr(User, sort_by)
-    query = query.order_by((asc if sort_order == "asc" else desc)(sort_column))
+    query = query.order_by((asc if sort_order == "asc" else desc)(sort_column), User.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
     rows = (await db.execute(query)).all()
     total = int((await db.scalar(count_query)) or 0)
@@ -318,3 +318,46 @@ async def assign_role(
     )
     await db.commit()
     return user_response(user, membership, role)
+
+@router.post("/{user_id}/reset-password", status_code=204, response_model=None,
+             summary="Reset a local account password and revoke existing sessions")
+async def reset_password(
+    user_id: int, payload: PasswordReset, db: DbSession, admin: OrgAdminContext
+) -> None:
+    if get_settings().single_user_mode or admin.role.name != "admin":
+        raise HTTPException(403, "仅超级管理员可重置密码")
+    proof = payload.admin_password.get_secret_value()
+    password = payload.new_password.get_secret_value()
+    if not proof or len(proof.encode()) > 72 or not verify_password(proof, admin.user.password_hash):
+        raise HTTPException(403, "管理员密码不正确")
+    if len(password.strip()) < 12 or len(password.encode()) > 72:
+        raise HTTPException(422, "新密码至少 12 个字符，且 UTF-8 编码不超过 72 字节")
+
+    user, member, role = await get_user_membership_or_404(
+        db, user_id, admin.organization_id, for_update=True, context=admin
+    )
+    own = user.id == admin.user_id
+    if not user.is_active or member.member_type != "internal":
+        raise HTTPException(403, "仅支持在用的内部账号")
+    if not own:
+        if role.name == "admin" or user.role.name == "admin" or user.username == get_settings().admin_username:
+            raise HTTPException(403, "不能重置其他超级管理员的密码")
+        # 密码属于全局账号，管理员不能通过本组织成员记录修改其他组织的登录凭据。
+        other = await db.scalar(select(OrganizationMembership.id).where(
+            OrganizationMembership.user_id == user.id,
+            OrganizationMembership.organization_id != admin.organization_id,
+        ).limit(1))
+        if other is not None or user.default_organization_id != admin.organization_id:
+            raise HTTPException(409, "跨组织账号不支持在本组织重置密码")
+    if verify_password(password, user.password_hash):
+        raise HTTPException(422, "新密码不能与原密码相同")
+    user.password_hash = hash_password(password)
+    user.password_version += 1
+    await db.execute(update(RefreshToken).where(
+        RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+    ).values(revoked=True))
+    await record_audit(
+        db, admin.membership, action="user.password.change" if own else "user.password.reset",
+        resource_type="user", resource_id=str(user.id),
+    )
+    await db.commit()

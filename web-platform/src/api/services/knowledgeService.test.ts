@@ -32,7 +32,7 @@ describe("knowledge service", () => {
     const service = createKnowledgeService(client);
 
     await service.listEntries({ q: "契约", page: 1 });
-    await service.createEntry({ title: "前端契约" });
+    await service.createEntry({ title: "前端契约", type: "workflow_result", content: "正文" });
     await service.getEntry(5);
     await service.updateEntry(5, { title: "更新契约" });
     await service.archiveEntry(5);
@@ -44,7 +44,7 @@ describe("knowledge service", () => {
     );
     expect(request).toHaveBeenNthCalledWith(2, "/knowledge", {
       method: "POST",
-      body: { title: "前端契约" },
+      body: { title: "前端契约", type: "workflow_result", content: "正文" },
     });
     expect(request).toHaveBeenNthCalledWith(3, "/knowledge/5", undefined);
     expect(request).toHaveBeenNthCalledWith(4, "/knowledge/5", {
@@ -90,7 +90,7 @@ describe("knowledge service", () => {
     expect(request).toHaveBeenNthCalledWith(
       5,
       "/knowledge/5/download",
-      { headers: { Accept: "application/octet-stream" } },
+      { responseType: "blob", headers: { Accept: "application/octet-stream" } },
     );
     expect(request).toHaveBeenNthCalledWith(6, "/knowledge/5/access", {
       method: "PUT",

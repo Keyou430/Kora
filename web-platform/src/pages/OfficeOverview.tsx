@@ -121,7 +121,7 @@ export function InsightsPage({ service }: Props) {
   const admin = value.scope === "organization";
   const status = { pending: "等待投递", failed: "投递失败", skipped: "已跳过", sent: "投递成功" };
   return (
-    <div className="hx-stack">
+    <div className="hx-stack hx-insights">
       <OperationsMetrics service={service} />
       <section className="hx-card">
         <div className="hx-title">
@@ -156,7 +156,7 @@ export function InsightsPage({ service }: Props) {
               .map(([key, n]) => (
                 <div key={key} className="hx-bar">
                   <span>{titleOf(key)}</span>
-                  <meter min="0" max={value.total} value={n} />
+                  <meter aria-label={titleOf(key) + "申请占比"} min="0" max={value.total || 1} value={n} />
                   <b>{n}</b>
                 </div>
               ))}
@@ -168,7 +168,7 @@ export function InsightsPage({ service }: Props) {
               {value.departments.map((d, i) => (
                 <div key={i} className="hx-bar">
                   <span>{d.name}</span>
-                  <meter min="0" max={value.total} value={d.total} />
+                  <meter aria-label={d.name + "申请占比"} min="0" max={value.total || 1} value={d.total} />
                   <b>{d.total}</b>
                 </div>
               ))}

@@ -144,7 +144,7 @@ describe("PipelinePage", () => {
     expect(service.listDecisions).toHaveBeenCalledWith();
     expect(service.getOutput).toHaveBeenCalledWith("output-1");
     expect(cache.get).toHaveBeenCalledWith(7, ["pipeline", "tasks"]);
-    expect(cache.set).toHaveBeenCalledWith(7, ["pipeline", "tasks"], expect.any(Array));
+    expect(cache.set).toHaveBeenCalledWith(7, ["pipeline", "tasks"], expect.objectContaining({items:expect.any(Array)}));
   });
 
   it("runs the selected task and refreshes the output", async () => {
@@ -307,4 +307,15 @@ describe("PipelinePage", () => {
     expect(service.listTasks).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "刷新 Pipeline" })).toBeDisabled();
   });
+});
+
+it("使用服务端游标继续加载任务", async () => {
+  const service = createService({listTasks: vi.fn()
+    .mockResolvedValueOnce({items:[{id:2,title:"最新任务"}],next_cursor:2})
+    .mockResolvedValueOnce({items:[{id:1,title:"上月报告"}],next_cursor:null})});
+  render(<PipelinePage cache={createCache()} organizationId={7} service={service}/>);
+  fireEvent.click(await screen.findByText("加载更多任务"));
+  expect(await screen.findByText("上月报告")).toBeInTheDocument();
+  expect(service.listTasks).toHaveBeenLastCalledWith({limit:20,cursor:2});
+  expect(screen.queryByText("加载更多任务")).toBeNull();
 });

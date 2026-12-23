@@ -21,6 +21,7 @@ export type UserResponse = Record<string, unknown>;
 export type UserListResponse = Record<string, unknown>;
 
 export type UsersService = {
+  resetPassword(userId: number, request: { admin_password: string; new_password: string }): Promise<void>;
   assignRoles(userId: number, request: RoleAssignment): Promise<UserResponse>;
   createUser(request: UserCreate): Promise<UserResponse>;
   deleteUser(userId: number): Promise<void>;
@@ -31,6 +32,11 @@ export type UsersService = {
 
 export function createUsersService(client: ApiClient): UsersService {
   return {
+    resetPassword(userId, request) {
+      return client.request<void>(`/users/${userId}/reset-password`, {
+        method: "POST", body: request, skipRefresh: true,
+      });
+    },
     assignRoles(userId, request) {
       return client.request<UserResponse>(`/users/${userId}/roles`, {
         method: "PUT",

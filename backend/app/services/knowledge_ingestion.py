@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +23,7 @@ PARSER_VERSION = "docling-v1"
 EMBEDDING_MODEL = "text-embedding-v4"
 EMBEDDING_DIMENSION = 1024
 MAX_ATTEMPTS = 3
+LEASE_SECONDS = 900
 _sqlite_claim_lock = asyncio.Lock()
 
 
@@ -49,14 +52,26 @@ def queued_job_claim_statement(dialect_name: str):
 
 async def _claim_next_job_unlocked(db: AsyncSession) -> KnowledgeIngestionJob | None:
     dialect_name = db.get_bind().dialect.name
-    job = await db.scalar(queued_job_claim_statement(dialect_name))
+    now = datetime.now(UTC)
+    # 进程意外退出或升级前遗留的任务由下一轮领取回收。旧令牌不能再发布结果。
+    await db.execute(update(KnowledgeIngestionJob).where(
+        KnowledgeIngestionJob.status.in_(("processing", "cancel_requested")),
+        or_(KnowledgeIngestionJob.lease_until.is_(None), KnowledgeIngestionJob.lease_until <= now),
+    ).values(status=case(
+        (KnowledgeIngestionJob.status == "cancel_requested", "cancelled"),
+        (KnowledgeIngestionJob.attempts >= MAX_ATTEMPTS, "failed"),
+        else_="queued",
+    ), claim_token=None, lease_until=None, last_error_code="lease_expired").execution_options(synchronize_session=False))
+    job = await db.scalar(queued_job_claim_statement(dialect_name).execution_options(populate_existing=True))
     if job is None:
+        await db.commit()
         return None
+    job.claim_token = uuid4().hex
+    job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.status = "processing"
     job.attempts += 1
     job.last_error_code = None
     await db.commit()
-    await db.refresh(job)
     return job
 
 
@@ -98,14 +113,25 @@ async def enqueue_ingestion(
     entry: KnowledgeEntry,
     storage: ObjectStorage,
 ) -> KnowledgeIngestionJob:
+    entry_id = entry.id
+    await db.refresh(entry, with_for_update=True)
     content_sha256 = await entry_content_sha256(entry, storage)
     existing = await db.scalar(
         select(KnowledgeIngestionJob).where(
-            KnowledgeIngestionJob.knowledge_entry_id == entry.id,
+            KnowledgeIngestionJob.knowledge_entry_id == entry_id,
             KnowledgeIngestionJob.content_sha256 == content_sha256,
         )
     )
     if existing is not None:
+        # 相同正文可能来自历史版本，其分块已被新版本替换。
+        if existing.status == "cancelled" or (existing.status == "ready" and not await db.scalar(
+            select(KnowledgeChunk.id).filter_by(knowledge_entry_id=entry_id, content_sha256=content_sha256).limit(1)
+        )):
+            existing.status = "queued"
+            existing.attempts = 0
+            existing.claim_token = existing.lease_until = existing.last_error_code = None
+            existing.created_at = datetime.now(UTC)
+        await db.commit()
         return existing
 
     job = KnowledgeIngestionJob(
@@ -126,7 +152,7 @@ async def enqueue_ingestion(
         await db.rollback()
         existing = await db.scalar(
             select(KnowledgeIngestionJob).where(
-                KnowledgeIngestionJob.knowledge_entry_id == entry.id,
+                KnowledgeIngestionJob.knowledge_entry_id == entry_id,
                 KnowledgeIngestionJob.content_sha256 == content_sha256,
             )
         )
@@ -158,19 +184,23 @@ class KnowledgeIngestionProcessor:
             return False
 
         try:
-            await self._process_claimed(claimed.id)
+            # 处理超时早于租期，避免卡住的外部解析或向量服务占用工作进程。
+            async with asyncio.timeout(LEASE_SECONDS - 10):
+                await self._process_claimed(claimed.id, claimed.claim_token)
         except Exception as exc:
-            await self._record_failure(claimed.id, self._stable_error_code(exc))
+            await self._record_failure(claimed.id, claimed.claim_token, self._stable_error_code(exc))
         return True
 
-    async def _process_claimed(self, job_id: int) -> None:
+    async def _process_claimed(self, job_id: int, token: str) -> None:
         async with self._session_factory() as db:
             job = await db.get(KnowledgeIngestionJob, job_id)
-            if job is None or job.status != "processing":
+            if job is None or job.status != "processing" or job.claim_token != token:
                 return
             entry = await db.get(KnowledgeEntry, job.knowledge_entry_id)
             if entry is None:
                 return
+            # 外部计算不占用数据库事务，回写时重新锁定条目并确认内容及领取身份。
+            await db.commit()
             text = await self._load_entry_text(entry)
             chunks = chunk_text(text)
             if not chunks:
@@ -179,12 +209,14 @@ class KnowledgeIngestionProcessor:
             if len(vectors) != len(chunks):
                 raise RuntimeError("embedding_unavailable")
 
+            await db.refresh(entry, with_for_update=True)
             job = await db.scalar(
                 select(KnowledgeIngestionJob)
+                .execution_options(populate_existing=True)
                 .where(KnowledgeIngestionJob.id == job_id)
                 .with_for_update()
             )
-            if job is None:
+            if job is None or job.claim_token != token:
                 return
             if job.status == "cancel_requested":
                 job.status = "cancelled"
@@ -192,12 +224,19 @@ class KnowledgeIngestionProcessor:
                 return
             if job.status != "processing":
                 return
-            await db.refresh(entry)
-            if entry.archived_at is not None:
+            if entry.archived_at is not None or (
+                entry.type != "file" and await entry_content_sha256(entry, self._storage) != job.content_sha256
+            ):
                 job.status = "cancelled"
                 await db.commit()
                 return
 
+            await db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.knowledge_entry_id == entry.id))
+            await db.execute(update(KnowledgeIngestionJob).where(
+                KnowledgeIngestionJob.knowledge_entry_id == entry.id,
+                KnowledgeIngestionJob.status == "ready",
+                KnowledgeIngestionJob.id != job.id,
+            ).values(status="cancelled"))
             db.add_all(
                 [
                     KnowledgeChunk(
@@ -213,13 +252,6 @@ class KnowledgeIngestionProcessor:
                     )
                     for chunk, vector in zip(chunks, vectors, strict=True)
                 ]
-            )
-            await db.flush()
-            await db.execute(
-                delete(KnowledgeChunk).where(
-                    KnowledgeChunk.knowledge_entry_id == job.knowledge_entry_id,
-                    KnowledgeChunk.content_sha256 != job.content_sha256,
-                )
             )
             job.status = "ready"
             job.last_error_code = None
@@ -238,10 +270,10 @@ class KnowledgeIngestionProcessor:
             parsed = await asyncio.to_thread(self._parser.parse, source_path)
             return parsed.markdown
 
-    async def _record_failure(self, job_id: int, error_code: str) -> None:
+    async def _record_failure(self, job_id: int, token: str, error_code: str) -> None:
         async with self._session_factory() as db:
-            job = await db.get(KnowledgeIngestionJob, job_id)
-            if job is None:
+            job = await db.get(KnowledgeIngestionJob, job_id, with_for_update=True)
+            if job is None or job.claim_token != token:
                 return
             if job.status == "cancel_requested":
                 job.status = "cancelled"

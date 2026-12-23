@@ -2,7 +2,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, OrganizationContext, require_permission
@@ -65,6 +66,9 @@ async def list_reminders(
     user: CurrentUser,
     context: ReminderReadContext,
     status: Annotated[Literal["active", "completed"] | None, Query()] = None,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    reminder_id: Annotated[int | None, Query(ge=1)] = None,
 ) -> ReminderListResponse:
     query = select(Reminder).where(
         Reminder.user_id == user.id,
@@ -72,8 +76,11 @@ async def list_reminders(
     )
     if status:
         query = query.where(Reminder.status == status)
-    query = query.order_by(Reminder.due_date)
-    return ReminderListResponse(items=list((await db.scalars(query)).all()))
+    if reminder_id is not None:
+        query = query.where(Reminder.id == reminder_id)
+    total = await db.scalar(select(func.count()).select_from(query.subquery()))
+    query = query.order_by(Reminder.due_date, Reminder.id).offset(offset).limit(limit)
+    return ReminderListResponse(items=list((await db.scalars(query)).all()), total=total or 0)
 
 
 @router.get(
@@ -92,7 +99,8 @@ async def upcoming_reminders(
         Reminder.due_date >= now,
         Reminder.due_date <= now + timedelta(days=7),
     )
-    return ReminderListResponse(items=list((await db.scalars(query)).all()))
+    items = list((await db.scalars(query)).all())
+    return ReminderListResponse(items=items, total=len(items))
 
 
 @router.put("/{reminder_id}", response_model=ReminderResponse, summary="Update a reminder")
@@ -104,7 +112,15 @@ async def update_reminder(
     context: ReminderWriteContext,
 ) -> Reminder:
     reminder = await owned_reminder(db, reminder_id, user.id, context.organization_id)
-    for name, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    # 局部更新也要验证合并后的最终状态，避免周期和类型互相矛盾。
+    if changes.get("type") == "one-time":
+        changes["recurrence"] = None
+    try:
+        ReminderCreate.model_validate({**{k: getattr(reminder, k) for k in ReminderCreate.model_fields}, **changes})
+    except ValidationError:
+        raise HTTPException(422, "请核对提醒标题、时间和重复周期") from None
+    for name, value in changes.items():
         setattr(reminder, name, value)
     await db.commit()
     await db.refresh(reminder)

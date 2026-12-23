@@ -21,6 +21,9 @@ it("queries center by number and never links an unauthorized summary", async () 
   ] });
   render(<BusinessPage service={{ center } as unknown as OfficeService} />);
   expect(await screen.findByText("HX123")).toBeInTheDocument();
+  expect(screen.getByRole("table", { name: "业务单据" })).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "提交时间" })).toBeVisible();
+  expect(screen.queryByText("关联单据")).toBeNull();
   expect(screen.queryByText("查看详情")).toBeNull();
   fireEvent.change(screen.getByLabelText("业务编号"), { target: { value: "HX123" } });
   fireEvent.click(screen.getByRole("button", { name: "查询" }));

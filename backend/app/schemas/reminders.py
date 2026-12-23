@@ -49,3 +49,4 @@ class ReminderResponse(BaseModel):
 
 class ReminderListResponse(BaseModel):
     items: list[ReminderResponse]
+    total: int

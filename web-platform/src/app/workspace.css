@@ -34,6 +34,28 @@
   font-size: 26px;
   font-variant-numeric: tabular-nums;
 }
+.hx-insights .hx-numbers {
+  gap: 0;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+}
+.hx-insights .hx-numbers > div {
+  background: transparent;
+  padding: 10px 16px;
+  border-radius: 0;
+  border-left: 1px solid var(--line);
+}
+.hx-insights .hx-numbers > div:first-child { border: 0; padding-left: 0; }
+.hx-insights .hx-numbers strong { font-size: 23px; font-weight: 600; }
+.hx-insights .hx-overdue { color: var(--danger); }
+.hx-operations .hx-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.hx-operations .hx-bar { margin-top: 12px; }
+.hx-budget dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0 6px; }
+.hx-budget dl div { flex: 1 1 170px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hx-budget dt { color: var(--muted); flex-shrink: 0; }
+.hx-budget dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.hx-budget meter { width: 100%; }
 .hx-tabs {
   display: flex;
   gap: 18px;
@@ -56,15 +78,17 @@
 }
 .hx-bar {
   display: grid;
-  grid-template-columns: minmax(90px, 1fr) 2fr auto;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 2fr) auto;
   align-items: center;
   gap: 10px;
 }
+.hx-bar b { font-variant-numeric: tabular-nums; text-align: right; }
 .hx-bar meter {
   width: 100%;
   height: 16px;
 }
-.hx-bar meter::-webkit-meter-optimum-value {
+.hx-insights meter::-webkit-meter-bar { border: 0; background: #e9eef6; height: 7px; }
+.hx-insights meter::-webkit-meter-optimum-value, .hx-bar meter::-webkit-meter-optimum-value {
   background: #447af4;
 }
 .hx-workspace .hx-actions input {
@@ -122,6 +146,9 @@
   .hx-workspace .hx-numbers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .hx-insights .hx-numbers > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .hx-insights .hx-numbers strong { font-size: 20px; }
+  .hx-insights .hx-numbers > div { padding: 8px 10px; }
   .hx-workspace .hx-register-tabs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -89,6 +89,7 @@ GET /api/users/{user_id}
 PUT /api/users/{user_id}
 DELETE /api/users/{user_id}
 PUT /api/users/{user_id}/roles
+POST /api/users/{user_id}/reset-password
 GET /api/knowledge/members
 GET /api/audit-events
 POST /api/knowledge/operations/jobs/{job_id}/cancel

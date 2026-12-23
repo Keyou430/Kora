@@ -162,6 +162,11 @@ async def http_exception_handler(_request: Request, exc: StarletteHTTPException)
 async def validation_exception_handler(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    # 校验详情可能包含原始输入，账号接口不回传密码或其他表单正文。
+    if _request.url.path.startswith(("/api/users", "/api/auth/")):
+        return JSONResponse(status_code=422, content={
+            "error": {"code": "validation_error", "message": "请核对账号和必填信息"}
+        })
     return JSONResponse(
         status_code=422,
         content={

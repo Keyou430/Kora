@@ -83,6 +83,8 @@ async def enroll(db, row, detail):
     if not pair:
         raise HTTPException(404, "培训计划不存在")
     plan, title = pair
+    if plan.day < today():
+        raise HTTPException(409, "开课日期已过，请重新选择培训计划")
     if title != fields["title"] or plan.day != fields["date"]:
         raise HTTPException(409, "课程或日期已变化，请重新选择")
     # 同一计划的提交先锁计划行，再读最新报名数，防止最后一个席位被并发占用。

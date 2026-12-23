@@ -91,7 +91,7 @@ async def preferred_login_membership(
 
 
 async def issue_token_pair(
-    db: AsyncSession, user_id: int, organization_id: int
+    db: AsyncSession, user_id: int, organization_id: int, *, password_version: int = 0
 ) -> TokenResponse:
     settings = get_settings()
     access_delta = timedelta(minutes=settings.access_token_expire_minutes)
@@ -101,12 +101,14 @@ async def issue_token_pair(
         "access",
         access_delta,
         organization_id=organization_id,
+        password_version=password_version,
     )
     refresh_token, refresh_jti, refresh_expires = create_token(
         user_id,
         "refresh",
         refresh_delta,
         organization_id=organization_id,
+        password_version=password_version,
     )
     db.add(
         RefreshToken(
@@ -161,7 +163,7 @@ async def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     membership = await preferred_login_membership(db, user)
-    return await issue_token_pair(db, user.id, membership.organization_id)
+    return await issue_token_pair(db, user.id, membership.organization_id, password_version=user.password_version)
 
 
 @router.post(
@@ -176,7 +178,7 @@ async def oauth2_token(
     if user is None or not user.is_active or not verify_password(form.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     membership = await preferred_login_membership(db, user)
-    return await issue_token_pair(db, user.id, membership.organization_id)
+    return await issue_token_pair(db, user.id, membership.organization_id, password_version=user.password_version)
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="Exchange a refresh token")
@@ -194,8 +196,8 @@ async def refresh(payload: RefreshRequest, db: DbSession) -> TokenResponse:
     ):
         raise HTTPException(status_code=401, detail="Refresh token is revoked or unknown")
     user = await db.get(User, int(claims["sub"]))
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="User is inactive")
+    if user is None or not user.is_active or claims.get("pwd_ver", 0) != user.password_version:
+        raise HTTPException(status_code=401, detail="Session expired")
     membership = await db.scalar(
         active_membership_statement(user.id).where(
             OrganizationMembership.organization_id == organization_id
@@ -205,7 +207,7 @@ async def refresh(payload: RefreshRequest, db: DbSession) -> TokenResponse:
         raise HTTPException(status_code=401, detail="Organization membership is inactive")
     stored.revoked = True
     await db.flush()
-    return await issue_token_pair(db, user.id, organization_id)
+    return await issue_token_pair(db, user.id, organization_id, password_version=user.password_version)
 
 
 @router.post(
@@ -279,7 +281,7 @@ async def switch_organization(
     )
     if membership is None:
         raise HTTPException(status_code=404, detail="Organization membership not found")
-    return await issue_token_pair(db, context.user_id, membership.organization_id)
+    return await issue_token_pair(db, context.user_id, membership.organization_id, password_version=context.user.password_version)
 
 
 @router.get("/oauth/{provider}", summary="Get OAuth stub status")

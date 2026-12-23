@@ -20,22 +20,27 @@ export function MessagesPage({ service, notifications, admin = false }: Readonly
   const { value, error, reload } = useOfficeQuery(
     useCallback(() => service.messages(offset), [service, offset]),
   );
-  const { value: templates, reload: reloadTemplates } = useOfficeQuery(
+  const { value: templates, error: templatesError, reload: reloadTemplates } = useOfficeQuery(
     useCallback(() => admin && notifications ? notifications.templates() : Promise.resolve({ items: [] }), [admin, notifications]),
   );
-  const { value: failed, reload: reloadFailed } = useOfficeQuery(
+  const { value: failed, error: failedError, reload: reloadFailed } = useOfficeQuery(
     useCallback(() => admin && notifications ? notifications.failedJobs() : Promise.resolve({ items: [] }), [admin, notifications]),
   );
-  const { value: sent, reload: reloadSent } = useOfficeQuery(
+  const { value: sent, error: sentError, reload: reloadSent } = useOfficeQuery(
     useCallback(() => notifications ? notifications.sent() : Promise.resolve({ items: [] }), [notifications]),
   );
-  const { value: receipts, reload: reloadReceipts } = useOfficeQuery(
+  const { value: receipts, error: receiptsError, reload: reloadReceipts } = useOfficeQuery(
     useCallback(() => receiptId && notifications ? notifications.receipts(receiptId) : Promise.resolve({ items: [] }), [receiptId, notifications]),
   );
   const cmd = useCommand();
   return (
     <section className="hx-card">
-      <div className="hx-title"><h2>消息中心 · {value?.unread ?? 0} 条未读</h2>
+      {value && error && <p role="alert">消息更新失败，显示上次加载的记录。<button onClick={reload}>重试</button></p>}
+      {templatesError && <Feedback error={"模板加载失败。" + templatesError} reload={reloadTemplates} />}
+      {sentError && <Feedback error={"发送记录加载失败。" + sentError} reload={reloadSent} />}
+      {failedError && <Feedback error={"投递失败队列加载失败。" + failedError} reload={reloadFailed} />}
+      {receiptsError && <Feedback error={"回执加载失败。" + receiptsError} reload={reloadReceipts} />}
+      <div className="hx-title"><h2>消息中心 · {value?.unread ?? "—"} 条未读</h2>
       {!!value?.unread && <button disabled={cmd.pending} onClick={()=>cmd.run(async()=>{await service.readAll();setOffset(0);reload()})}>全部已读</button>}
       </div>
       {cmd.error && <p role="alert">{cmd.error}</p>}
@@ -89,7 +94,7 @@ export function MessagesPage({ service, notifications, admin = false }: Readonly
         <p>通知仅写入站内消息和待投递队列；成员 ID 可在组织成员管理中查看。</p>
       </details>}
       {notifications && <details className="hx-row">
-        <summary>我发送的通知 · {sent?.items.length ?? 0}</summary>
+        <summary>我发送的通知 · {sent?.items.length ?? "—"}</summary>
         {sent?.items.map(row => <div key={row.id} className="hx-row hx-sent-message">
           <span>{row.summary} · 单据 #{row.request_id} · {row.read_count}/{row.recipient_count} 人已读</span>
           <small>{dateLabel(row.sent_at)}</small>
@@ -98,10 +103,10 @@ export function MessagesPage({ service, notifications, admin = false }: Readonly
             await notifications.escalate(row.id); reloadSent();
           })}>催办升级未读成员</button>}
         </div>)}
-        {!sent?.items.length && <p>暂无发送记录</p>}
+        {sent && !sentError && !sent.items.length && <p>暂无发送记录</p>}
       </details>}
       {admin && notifications && <details className="hx-row">
-        <summary>投递失败重试 · {failed?.items.length ?? 0}</summary>
+        <summary>投递失败重试 · {failed?.items.length ?? "—"}</summary>
         {failed?.items.map(job => <div key={job.id}>任务 #{job.id} · {job.channel} · {job.attempts} 次失败</div>)}
         {!!failed?.items.length && <button disabled={cmd.pending} onClick={() => void cmd.run(async () => {
           await notifications.retry(failed.items.map(job => job.id)); reloadFailed();

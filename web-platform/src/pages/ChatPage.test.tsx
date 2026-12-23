@@ -193,3 +193,19 @@ it("模拟环境明确标注回复来源，已选会话引导输入首条消息"
   expect(await screen.findByText(/当前使用模拟回复/)).toBeVisible();
   expect(await screen.findByText(/发送第一条消息/)).toBeVisible();
 });
+
+it("切换到新会话后忽略旧历史请求", async () => {
+  let finish!: (value: {items: {content:string;role:string}[]}) => void;
+  const slow = new Promise<{items: {content:string;role:string}[]}>(resolve => { finish = resolve; });
+  const service = chat({
+    listSessions: vi.fn(async () => ({items:[{id:1,title:"旧会话"},{id:2,title:"当前会话"}]})),
+    getMessages: vi.fn(async (id:string) => id === "1" ? slow : {items:[{role:"user",content:"当前消息"}]}),
+  });
+  render(<ChatPage cache={cache()} organizationId={7} pipeline={pipeline()} service={service} stream={stream()} />);
+  await userEvent.click(await screen.findByRole("button",{name:"当前会话"}));
+  await screen.findByText("当前消息");
+  finish({items:[{content:"旧消息",role:"user"}]});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByText("旧消息")).toBeNull();
+  expect(screen.getByText("当前消息")).toBeInTheDocument();
+});

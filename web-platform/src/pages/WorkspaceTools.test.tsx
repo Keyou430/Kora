@@ -98,7 +98,7 @@ function setup(
       store: {
         getState: () => ({
           organizationId: overrides.activeOrg ?? 7,
-          user: { membership_id: 8, id: 2, permissions: ["org:admin"] },
+          user: { membership_id: 8, id: 2, permissions: ["org:admin","work_items:write","reminders:write"] },
         }),
       },
     },
@@ -108,7 +108,7 @@ function setup(
     <WorkspaceTools
       runtime={runtime}
       section={section}
-      user={{ organization_id: 7, id: 2, membership_id: 8, permissions: ["org:admin"] }}
+      user={{ organization_id: 7, id: 2, membership_id: 8, permissions: ["org:admin","work_items:write","reminders:write"] }}
     />,
   );
   return { request, services };
@@ -377,4 +377,16 @@ it("检索零命中与尚未检索可区分，输入新问题清除旧反馈", a
   expect(await screen.findByText(/未找到匹配的文档/)).toBeVisible();
   fireEvent.change(input, {target: {value: "另一条"}});
   expect(screen.queryByText(/未找到匹配的文档/)).toBeNull();
+});
+
+it("项目不依赖提醒列表，督办沿用真实截止时间", async () => {
+  const dueAt = "2032-01-01T00:00:00.000Z";
+  const {services} = setup({workItems:{listWorkItems:async () => ({items:[
+    {id:3,assigneeMembershipId:8,title:"不用办理",status:"cancelled"},
+    {id:4,assigneeMembershipId:8,title:"按期办理",status:"pending",dueAt},
+  ]})}});
+  expect(await screen.findByText("完成 不用办理")).toBeDisabled();
+  expect(services.reminders.listReminders).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByText("创建站内督办提醒")[1]);
+  await waitFor(() => expect(services.reminders.createReminder).toHaveBeenCalledWith(expect.objectContaining({due_date:dueAt})));
 });

@@ -68,3 +68,9 @@ def test_posix_startup_replaces_empty_query_proxy_token(tmp_path) -> None:
         "RAG_QUERY_EMBEDDING_TOKEN="
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     ]
+
+
+def test_hermes_starts_scheduled_and_approval_workers():
+    script = (Path(__file__).parents[2] / "deploy/scripts/up.sh").read_text(encoding="utf-8")
+    assert "up -d pipeline-worker pipeline-approval-worker" in script
+    assert script.index("up -d $app_services") < script.index("up -d pipeline-worker")

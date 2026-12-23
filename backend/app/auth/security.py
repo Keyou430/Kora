@@ -23,6 +23,7 @@ def create_token(
     expires_delta: timedelta,
     *,
     organization_id: int,
+    password_version: int = 0,
 ) -> tuple[str, str, datetime]:
     settings = get_settings()
     now = datetime.now(UTC)
@@ -32,6 +33,7 @@ def create_token(
         "sub": str(subject),
         "type": token_type,
         "organization_id": organization_id,
+        "pwd_ver": password_version,
         "jti": jti,
         "iat": now,
         "exp": expires_at,

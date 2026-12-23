@@ -91,6 +91,8 @@ if [ "$WITH_HERMES" -eq 1 ]; then
   docker compose --env-file .env $compose_profile $COMPOSE_FILES up -d db hermes --build --wait --wait-timeout 180
   ./scripts/refresh-hermes-sandbox-attestation.sh
   docker compose --env-file .env $compose_profile $COMPOSE_FILES up -d $app_services --build --wait --wait-timeout 180
+  # API 就绪后迁移已完成，再开始领取报告与审批催办任务。
+  docker compose --env-file .env $compose_profile $COMPOSE_FILES up -d pipeline-worker pipeline-approval-worker --build --wait --wait-timeout 180
 else
   docker compose --env-file .env $compose_profile $COMPOSE_FILES up -d --build --wait --wait-timeout 180
 fi

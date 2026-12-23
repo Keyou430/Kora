@@ -15,6 +15,7 @@ import {
 import type { OfficeService } from "../api/services/officeService";
 import { Reassignments } from "./Reassignments";
 import { FlowDesigner } from "./FlowDesigner";
+import { PasswordDialog } from "./PasswordDialog";
 import "./OrganizationPage.css";
 import type { UserRole } from "../api/services/usersService";
 import type { AppRuntime } from "../app/appRuntime";
@@ -48,6 +49,7 @@ type PositionRow = {
 };
 
 type PersonRow = {
+  userId: number;
   displayName: string;
   email: string;
   accountActive: boolean;
@@ -94,6 +96,7 @@ function mapPosition(value: unknown, index: number): PositionRow {
 function mapPerson(value: unknown, index: number): PersonRow {
   const item = asObject(value);
   return {
+    userId: readNumber(item.user_id),
     email: readString(item.email),
     accountActive: item.account_active !== false,
     displayName: readString(item.display_name, readString(item.username, `成员 ${index + 1}`)),
@@ -143,6 +146,8 @@ export function OrganizationPage({
     organizationId === null ? "forbidden" : "loading",
   );
   const [viewModel, setViewModel] = useState<OrganizationViewModel | null>(null);
+  const [resetTarget, setResetTarget] = useState<PersonRow | null>(null);
+  const currentId = platformAdmin ? runtime?.auth.store.getState().user?.id : undefined;
   const [memberSearch, setMemberSearch] = useState("");
   const [memberRole, setMemberRole] = useState("");
   const [memberStatus, setMemberStatus] = useState("");
@@ -261,6 +266,17 @@ export function OrganizationPage({
           刷新组织架构
         </button>
       </header>
+      {runtime && canManage && viewModel && (
+        <div className="hx-actions">
+          <a href="#new-member">新建用户</a>
+          <a href="#member-list">管理成员</a>
+          {platformAdmin && <a href="/access">设置角色权限</a>}
+        </div>
+      )}
+      {runtime && canManage && platformAdmin && resetTarget && (
+        <PasswordDialog runtime={runtime} username={resetTarget.username} userId={resetTarget.userId}
+          own={resetTarget.userId === currentId} close={() => setResetTarget(null)} />
+      )}
       {office && organizationId && <Reassignments key={organizationId} service={office} />}
 
       {errorMessage ? (
@@ -392,7 +408,7 @@ export function OrganizationPage({
             )}
           </section>
 
-          <section aria-label="组织成员">
+          <section aria-label="组织成员" id="member-list">
             <h2>成员</h2>
             <div className="organization-filters" aria-label="成员筛选">
               <label>
@@ -548,6 +564,12 @@ export function OrganizationPage({
                           >
                             {person.isActive ? "停用成员" : "启用成员"}
                           </button>
+                          {platformAdmin && runtime && person.userId > 0 && person.isActive && person.accountActive &&
+                            (person.role !== "admin" || person.userId === currentId) && (
+                            <button type="button" onClick={() => setResetTarget(person)}>
+                              {person.userId === currentId ? "修改我的密码" : "重置密码"}
+                            </button>
+                          )}
                         </>
                       ) : (
                         <span>
@@ -1037,7 +1059,7 @@ function MemberEnrollment({
     (position) => position.isActive && position.unitId === activeUnit,
   );
   return (
-    <section className="hx-card organization-enrollment" aria-label="新员工入职">
+    <section id="new-member" className="hx-card organization-enrollment" aria-label="新员工入职">
       <h2>新员工入职</h2>
       <p>创建新账号并加入当前组织。已有账号的资料保持不变。</p>
       <form

@@ -235,6 +235,8 @@ export function PipelinePage({
   const [status, setStatus] = useState<PageStatus>(
     organizationId === null ? "forbidden" : "loading",
   );
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [tasks, setTasks] = useState<PipelineTaskView[]>([]);
   const cacheKey = useMemo(() => ["pipeline", "tasks"], []);
 
@@ -263,17 +265,19 @@ export function PipelinePage({
     setErrorMessage(null);
     setStatus("loading");
     try {
-      const cached = cache.get<PipelineTaskView[]>(organizationId, cacheKey);
+      const cached = cache.get<{items:PipelineTaskView[];cursor:number|null}>(organizationId, cacheKey);
       const tasksPromise = cached
         ? Promise.resolve(cached)
         : service
             .listTasks({ limit: 20 })
-            .then((result) => readArray(result.items).map((value, index) => mapTask(value, index)));
-      const [nextTasks, decisionResponse] = await Promise.all([
+            .then(result => ({items:readArray(result.items).map(mapTask),cursor:result.next_cursor ?? null}));
+      const [first, decisionResponse] = await Promise.all([
         tasksPromise,
         service.listDecisions(),
       ]);
-      if (!cached) cache.set(organizationId, cacheKey, nextTasks);
+      if (!cached) cache.set(organizationId, cacheKey, first);
+      const nextTasks = first.items;
+      setNextCursor(first.cursor);
 
       const nextSelected =
         nextTasks.length > 0
@@ -300,6 +304,19 @@ export function PipelinePage({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadPipeline]);
+
+  async function moreTasks() {
+    if (nextCursor === null || loadingMore) return;
+    setLoadingMore(true);
+    setErrorMessage(null);
+    try {
+      const result = await service.listTasks({limit:20,cursor:nextCursor});
+      const more = readArray(result.items).map(mapTask);
+      setTasks(current => [...current, ...more.filter(row => !current.some(item => item.id === row.id))]);
+      setNextCursor(result.next_cursor ?? null);
+    } catch (error) { setErrorMessage(messageForError(error)); }
+    finally { setLoadingMore(false); }
+  }
 
   async function refreshPipeline() {
     if (organizationId === null) return;
@@ -519,6 +536,8 @@ export function PipelinePage({
           ) : (
             <p>暂无任务</p>
           )}
+          {nextCursor !== null && <button disabled={loadingMore || status === "loading"}
+            onClick={() => void moreTasks()}>加载更多任务</button>}
         </aside>
 
         <section aria-label="任务详情" className="pipeline-detail">

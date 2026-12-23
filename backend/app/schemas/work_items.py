@@ -69,6 +69,13 @@ class WorkItemUpdate(WorkItemSchema):
     due_at: datetime | None = None
     archive_timezone: str | None = Field(default=None, min_length=1, max_length=80)
 
+    @field_validator("title", "priority", "archive_timezone")
+    @classmethod
+    def required_when_present(cls, value):
+        if value is None:
+            raise ValueError("非空字段不能清空")
+        return value
+
     @field_validator("archive_timezone")
     @classmethod
     def validate_archive_timezone(cls, value: str | None) -> str | None:

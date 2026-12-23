@@ -181,7 +181,7 @@ def sources(ctx, visibility):
             m.id.label("sid"),
             m.id.label("target"),
             m.title.label("title"),
-            cast(m.created_at, String).label("at"),
+            cast(m.due_date, String).label("at"),
         ).where(m.organization_id == org, m.user_id == ctx.user_id, m.status == "active")
 
 

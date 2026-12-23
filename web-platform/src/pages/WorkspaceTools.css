@@ -40,3 +40,9 @@
     justify-content: flex-start;
   }
 }
+
+#workspace-target {
+  scroll-margin-block: 90px;
+  outline: 2px solid var(--accent, #2458da);
+  outline-offset: 2px;
+}

@@ -285,3 +285,33 @@ it("不将不可见的主管误报为未指定，空筛选可恢复", async () =
   await user.click(screen.getByRole("button", {name: "清除筛选"}));
   expect(screen.getByText(/已配置，姓名不可见/)).toBeVisible();
 });
+
+it("只给超级管理员显示重置入口，使用账号 ID 而非成员编号", async () => {
+  // jsdom 未实现原生对话框，测试只补齐可见性语义；浏览器验收使用原生实现。
+  const dialogPrototype = HTMLDialogElement.prototype;
+  dialogPrototype.showModal ??= function () { this.open = true; };
+  dialogPrototype.close ??= function () { this.open = false; };
+  const resetPassword = vi.fn().mockResolvedValue(undefined);
+  const runtime = {
+    services: {users: {resetPassword}, audit: {listAuditEvents: vi.fn().mockResolvedValue({items: []})}},
+    auth: {store: {getState: () => ({user: {id: 2}})}, client: {request: vi.fn().mockResolvedValue({approval_levels: 1})}},
+  } as unknown as AppRuntime;
+  const props = {service:createService(), cache:createCache(), organizationId:7, runtime, canManage:true};
+  const page = render(<OrganizationPage {...props}/>);
+  await screen.findByText("新员工入职");
+  expect(screen.queryByText("重置密码")).toBeNull();
+  page.rerender(<OrganizationPage {...props} platformAdmin/>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("重置密码"));
+  const dialog = within(screen.getByRole("dialog", {name:"重置密码"}));
+  const password = crypto.randomUUID();
+  await user.type(dialog.getByLabelText("当前管理员密码"), crypto.randomUUID());
+  await user.type(dialog.getByLabelText("新密码"), password);
+  await user.type(dialog.getByLabelText("确认新密码"), password + "x");
+  await user.click(dialog.getByText("确认更新密码"));
+  expect(resetPassword).not.toHaveBeenCalled();
+  await user.type(dialog.getByLabelText("确认新密码"), "{Backspace}");
+  await user.click(dialog.getByText("确认更新密码"));
+  expect(resetPassword).toHaveBeenCalledWith(5, expect.objectContaining({new_password:password}));
+  expect(await dialog.findByText(/原有登录已失效/)).toBeVisible();
+});

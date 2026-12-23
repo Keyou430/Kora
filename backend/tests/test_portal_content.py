@@ -257,8 +257,8 @@ async def test_portal_todo_mutation_quick_link_allowlist_and_activity_redaction(
     todo = next(item for item in payload["todos"] if item["id"] == str(reminder_id))
     assert todo["completed"] is False
     urls = {item["url"] for item in payload["quickLinks"]}
-    assert "/organization/structure" in urls
-    assert urls.issubset({"/knowledge/ai", "/workspace", "/organization/structure", "/calendar"})
+    assert "/organization" in urls
+    assert urls.issubset({"/assistant", "/portal", "/organization", "/calendar"})
     serialized_activities = str(payload["activities"])
     assert "must-not-leak" not in serialized_activities
     assert "private-body" not in serialized_activities

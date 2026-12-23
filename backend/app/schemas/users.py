@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 
 from app.schemas.auth import UserResponse
 
@@ -42,3 +42,8 @@ class UserListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+class PasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    admin_password: SecretStr
+    new_password: SecretStr
